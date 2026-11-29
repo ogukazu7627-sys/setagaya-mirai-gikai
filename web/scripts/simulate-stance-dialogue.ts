@@ -114,7 +114,7 @@ async function post<T>(
 /** AIの返事のどこかが、検査で決まった言葉や材料の要旨に置きかえられたか。 */
 function wasReplaced(raw: CounterpartTurn | null, content: string) {
   if (!raw || raw.disposition === "safety") return false;
-  return [raw.acknowledgement, raw.point, raw.question].some(
+  return [raw.reply, raw.recognition].some(
     (part) => part.trim() && !content.includes(part.trim())
   );
 }

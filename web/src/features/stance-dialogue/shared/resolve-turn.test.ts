@@ -2,9 +2,8 @@ import { describe, expect, it } from "vitest";
 import { CHITOSE_KARASUYAMA_TOPIC as topic } from "../chitose-karasuyama/topic";
 import {
   ADVANCE_ACKNOWLEDGEMENT,
+  composeFallbackReply,
   composeMirrorAsk,
-  FALLBACK_ACKNOWLEDGEMENT,
-  FALLBACK_QUESTION,
   HANDOFF_FALLBACK_ACKNOWLEDGEMENT,
   HANDOFF_LINE,
   SAFETY_GUIDANCE,
@@ -22,11 +21,10 @@ import {
 
 const reply: CounterpartTurn = {
   disposition: "reply",
-  acknowledgement: "空が狭くなるのが心配なのですね。",
-  point:
-    "区の説明では、いまの決まりには高さの上限がなく、140mは「これより高い建物が建たないようにする」ための上限だそうです。",
+  reply:
+    "いや、上限が無いままのほうが怖くないですか。区の資料だと、いまは高さの決まりが無くて、140mは「これ以上は建てさせない」ための線なんです。",
+  recognition: "",
   sourceIds: ["for-cap"],
-  question: "上限が無いままより良い、という見方をどう感じますか？",
   quickReplies: ["少し分かる", "それでも高すぎる", "まだ迷う"],
 };
 
@@ -38,107 +36,137 @@ const base = {
   userTexts: ["空が狭くなるのが心配です。"],
 };
 
+const capSummary = topic.materials.find((material) => material.id === "for-cap")
+  ?.summary as string;
+
+function exchange(
+  response: Partial<CounterpartTurn>,
+  context: { usedMaterialIds?: string[]; userTexts?: string[] } = {}
+) {
+  return resolveCounterpartTurn({
+    ...base,
+    ...context,
+    phase: "exchange",
+    response: { ...reply, ...response },
+  });
+}
+
 describe("resolveCounterpartTurn：やりとり", () => {
-  it("受け止め・声・問いを、この順で1つの発言にする", () => {
-    const turn = resolveCounterpartTurn({
-      ...base,
+  it("AIの発言を、枠に分けずにそのまま1つの発言として出す", () => {
+    const turn = exchange({});
+    expect(turn).toEqual({
       phase: "exchange",
-      response: reply,
+      content: reply.reply,
+      sourceIds: ["for-cap"],
+      quickReplies: reply.quickReplies,
+      storeUser: true,
     });
-    expect(turn.phase).toBe("exchange");
-    expect(turn.content).toBe(
-      [reply.acknowledgement, reply.point, reply.question].join("\n\n")
-    );
-    expect(turn.sourceIds).toEqual(["for-cap"]);
-    expect(turn.quickReplies).toEqual(reply.quickReplies);
-    expect(turn.storeUser).toBe(true);
   });
 
-  it("材料にない数字が声に混ざっていたら、材料の要旨に置きかえる", () => {
-    const turn = resolveCounterpartTurn({
-      ...base,
-      phase: "exchange",
-      response: {
-        ...reply,
-        point: "区の調べでは、住民の9割がこの計画に賛成しています。",
-      },
+  it("改行が入っていても、ひと続きの発言にする", () => {
+    const turn = exchange({
+      reply: "そこなんです。\n\nでも、私は譲れません。",
+      sourceIds: [],
     });
-    expect(turn.content).not.toContain("9割");
-    expect(turn.content).toContain("こちらからも、ひとつ出します。");
-    expect(turn.sourceIds).toEqual(["for-cap"]);
+    expect(turn.content).toBe("そこなんです。でも、私は譲れません。");
   });
 
-  it("根拠の材料が示されていない声は使わない", () => {
-    const turn = resolveCounterpartTurn({
-      ...base,
-      phase: "exchange",
-      response: { ...reply, sourceIds: [] },
-    });
-    expect(turn.content).not.toContain(reply.point);
-    expect(turn.sourceIds).toEqual(["for-cap"]);
+  it("新しい材料を出さない発言は、根拠の札なしでそのまま出す", () => {
+    const turn = exchange({ reply: "いや、そこは譲れません。", sourceIds: [] });
+    expect(turn.content).toBe("いや、そこは譲れません。");
+    expect(turn.sourceIds).toEqual([]);
   });
 
-  it("相手の側の材料を根拠にした声は使わない", () => {
-    const turn = resolveCounterpartTurn({
-      ...base,
-      phase: "exchange",
-      response: { ...reply, sourceIds: ["against-warmth"] },
+  it("材料にない数字が混ざっていたら、材料の要旨に置きかえる", () => {
+    const turn = exchange({
+      reply: "区の調べでは、住民の9割がこの計画に賛成しています。",
     });
+    expect(turn.content).toBe(composeFallbackReply(capSummary));
     expect(turn.sourceIds).toEqual(["for-cap"]);
+    expect(turn.quickReplies).toEqual([]);
+  });
+
+  it("相手の側の材料は、根拠にできない", () => {
+    const turn = exchange({
+      reply: "10階建てくらいなら受け入れる、という声もあります。",
+      sourceIds: ["against-ten-floors"],
+    });
+    expect(turn.content).toBe(composeFallbackReply(capSummary));
   });
 
   it("置きかえるときは、まだ出していない材料を選ぶ", () => {
-    const turn = resolveCounterpartTurn({
-      ...base,
-      phase: "exchange",
-      usedMaterialIds: ["for-cap"],
-      response: { ...reply, sourceIds: [] },
-    });
+    const turn = exchange(
+      { reply: "住民の9割が賛成です。", sourceIds: [] },
+      { usedMaterialIds: ["for-cap"] }
+    );
     expect(turn.sourceIds).toEqual(["for-slim"]);
   });
 
-  it("受け止めに、利用者が言っていない数字があれば、決まった言葉にする", () => {
-    const turn = resolveCounterpartTurn({
-      ...base,
-      phase: "exchange",
-      response: { ...reply, acknowledgement: "30年住んでいるのですね。" },
+  it("利用者が言っていない数字に触れた発言は、材料の要旨に置きかえる", () => {
+    const turn = exchange({
+      reply: "30年も住んでいるなら、なおさらです。",
+      sourceIds: [],
     });
-    expect(turn.content.startsWith(FALLBACK_ACKNOWLEDGEMENT)).toBe(true);
+    expect(turn.content).toBe(composeFallbackReply(capSummary));
   });
 
-  it("利用者が自分で言った数字は、受け止めにそのまま使える", () => {
-    const turn = resolveCounterpartTurn({
-      ...base,
-      userTexts: ["30年ここに住んでいます。"],
-      phase: "exchange",
-      response: { ...reply, acknowledgement: "30年住んでいるのですね。" },
-    });
-    expect(turn.content.startsWith("30年住んでいるのですね。")).toBe(true);
+  it("利用者が自分で言った数字には、触れてよい", () => {
+    const text = "30年も住んでいるなら、なおさら街の先を考えませんか。";
+    const turn = exchange(
+      { reply: text, sourceIds: [] },
+      { userTexts: ["30年ここに住んでいます。"] }
+    );
+    expect(turn.content).toBe(text);
   });
 
-  it("問いが空なら、決まった問いを使い、答えの例は出さない", () => {
-    const turn = resolveCounterpartTurn({
-      ...base,
-      phase: "exchange",
-      response: { ...reply, question: " " },
-    });
-    expect(turn.content.endsWith(FALLBACK_QUESTION)).toBe(true);
-    expect(turn.quickReplies).toEqual([]);
+  it("会話ですでに出した材料の数字は、もう一度示さなくても使える", () => {
+    const text = "さっきの約1,700㎡の広場、あれは大きいですよ。";
+    expect(exchange({ reply: text, sourceIds: [] }).content).not.toContain(
+      "1,700㎡"
+    );
+    expect(
+      exchange(
+        { reply: text, sourceIds: [] },
+        { usedMaterialIds: ["for-plaza"] }
+      ).content
+    ).toBe(text);
   });
 });
 
 describe("resolveCounterpartTurn：相手の側の気持ちを尋ねる", () => {
-  it("受け止めのあとに、決まった問いを足す。AIの声と問いは使わない", () => {
+  it("ひとことのあとに、決まった問いを足す", () => {
     const turn = resolveCounterpartTurn({
       ...base,
       phase: "mirror",
-      response: reply,
+      response: {
+        ...reply,
+        reply: "なるほど、そこが引っかかるんですね。",
+        sourceIds: [],
+      },
     });
     expect(turn.content).toBe(
-      [reply.acknowledgement, composeMirrorAsk("for")].join("\n\n")
+      ["なるほど、そこが引っかかるんですね。", composeMirrorAsk("for")].join(
+        "\n\n"
+      )
     );
     expect(turn.sourceIds).toEqual([]);
     expect(turn.quickReplies).toEqual([]);
+  });
+
+  it("ここで新しい材料の数字を出しても、使わない", () => {
+    const turn = resolveCounterpartTurn({
+      ...base,
+      phase: "mirror",
+      response: {
+        ...reply,
+        reply: "区の資料だと、広場は約1,700㎡です。",
+        sourceIds: ["for-plaza"],
+      },
+    });
+    expect(turn.content).toBe(
+      [ADVANCE_ACKNOWLEDGEMENT, composeMirrorAsk("for")].join("\n\n")
+    );
+    expect(turn.sourceIds).toEqual([]);
   });
 
   it("利用者が発言せずに進んだときは、AIを呼ばずに決まった言葉で尋ねる", () => {
@@ -150,21 +178,25 @@ describe("resolveCounterpartTurn：相手の側の気持ちを尋ねる", () => 
 });
 
 describe("resolveCounterpartTurn：役を降りる", () => {
-  it("答えへの受け止め、利用者が守りたいものの言い直し、役を降りる言葉を並べる", () => {
+  it("答えへの受け、利用者が守りたいものの言い直し、役を降りる言葉を並べる", () => {
     const turn = resolveCounterpartTurn({
       ...base,
       phase: "handoff",
       response: {
         ...reply,
-        acknowledgement:
-          "駅前で暮らしを続けたい、という点は、意見書の声と重なります。",
-        point: "あなたが守りたいのは、広い空なのだと受け取りました。",
+        reply: "駅前で暮らしを続けたい、という点は、私たちの思いと重なります。",
+        recognition: "あなたが守りたいのは、広い空なのだと受け取りました。",
         sourceIds: ["for-live-on"],
       },
     });
     expect(turn.phase).toBe("handoff");
-    expect(turn.content.endsWith(HANDOFF_LINE)).toBe(true);
-    expect(turn.content).toContain("広い空なのだと受け取りました");
+    expect(turn.content).toBe(
+      [
+        "駅前で暮らしを続けたい、という点は、私たちの思いと重なります。",
+        "あなたが守りたいのは、広い空なのだと受け取りました。",
+        HANDOFF_LINE,
+      ].join("\n\n")
+    );
     expect(turn.sourceIds).toEqual(["for-live-on"]);
   });
 
@@ -174,8 +206,9 @@ describe("resolveCounterpartTurn：役を降りる", () => {
       phase: "handoff",
       response: {
         ...reply,
-        acknowledgement: "よく伝わりました。",
-        point: "あなたが守りたいのは、45mの高さ制限なのだと受け取りました。",
+        reply: "よく伝わりました。",
+        recognition:
+          "あなたが守りたいのは、45mの高さ制限なのだと受け取りました。",
         sourceIds: [],
       },
     });
@@ -183,18 +216,29 @@ describe("resolveCounterpartTurn：役を降りる", () => {
       ["よく伝わりました。", HANDOFF_LINE].join("\n\n")
     );
   });
+
+  it("受けが使えないときは、お礼の言葉にして、根拠の札も出さない", () => {
+    const turn = resolveCounterpartTurn({
+      ...base,
+      phase: "handoff",
+      response: {
+        ...reply,
+        reply: "あ".repeat(COUNTERPART_LIMITS.reply + 1),
+        sourceIds: ["for-live-on"],
+      },
+    });
+    expect(turn.content).toBe(
+      [HANDOFF_FALLBACK_ACKNOWLEDGEMENT, HANDOFF_LINE].join("\n\n")
+    );
+    expect(turn.sourceIds).toEqual([]);
+  });
 });
 
 describe("resolveCounterpartTurn：安全の案内", () => {
   it("決まった案内を出し、段階を進めず、利用者の発言も保存しない", () => {
-    const turn = resolveCounterpartTurn({
-      ...base,
-      phase: "exchange",
-      response: {
-        ...reply,
-        disposition: "safety",
-        acknowledgement: "つらい気持ちを話してくれてありがとうございます。",
-      },
+    const turn = exchange({
+      disposition: "safety",
+      reply: "つらい気持ちを話してくれてありがとうございます。",
     });
     // 相談先をまちがえないよう、AIが書いた文は使わない。
     expect(turn).toEqual({
@@ -208,15 +252,9 @@ describe("resolveCounterpartTurn：安全の案内", () => {
 });
 
 describe("resolveCounterpartTurn：AIの返事が使えないとき", () => {
-  it("AIが返事を作れなくても、決まった受け止めと材料の要旨で続ける", () => {
+  it("AIが返事を作れなくても、材料の要旨を出して続ける", () => {
     const turn = resolveCounterpartTurn({ ...base, phase: "exchange" });
-    expect(turn.content).toBe(
-      [
-        FALLBACK_ACKNOWLEDGEMENT,
-        "こちらからも、ひとつ出します。「いまの決まりでは、駅前の商業地域に高さの上限がない。140mは『これより高い建物が建たないようにする』ための上限だ、と区は説明している。」",
-        FALLBACK_QUESTION,
-      ].join("\n\n")
-    );
+    expect(turn.content).toBe(composeFallbackReply(capSummary));
     expect(turn.sourceIds).toEqual(["for-cap"]);
     expect(turn.storeUser).toBe(true);
   });
@@ -228,185 +266,81 @@ describe("resolveCounterpartTurn：AIの返事が使えないとき", () => {
     );
   });
 
-  it("上限をこえた受けは、決まった言葉に置きかえる。ちょうど上限なら使う", () => {
-    const limit = COUNTERPART_LIMITS.acknowledgement;
-    const over = resolveCounterpartTurn({
-      ...base,
-      phase: "exchange",
-      response: { ...reply, acknowledgement: "あ".repeat(limit + 1) },
-    });
-    expect(over.content.startsWith(FALLBACK_ACKNOWLEDGEMENT)).toBe(true);
-    expect(over.content).toContain(reply.point);
-
-    const just = resolveCounterpartTurn({
-      ...base,
-      phase: "exchange",
-      response: { ...reply, acknowledgement: "あ".repeat(limit) },
-    });
-    expect(just.content.startsWith("あ".repeat(limit))).toBe(true);
+  it("上限をこえた発言は、材料の要旨に置きかえる。ちょうど上限なら使う", () => {
+    const limit = COUNTERPART_LIMITS.reply;
+    expect(
+      exchange({ reply: "あ".repeat(limit + 1), sourceIds: [] }).content
+    ).toBe(composeFallbackReply(capSummary));
+    expect(exchange({ reply: "あ".repeat(limit), sourceIds: [] }).content).toBe(
+      "あ".repeat(limit)
+    );
   });
 
-  it("上限をこえた主張は材料の要旨に、上限をこえた問いは決まった問いに置きかえる", () => {
-    const longPoint = resolveCounterpartTurn({
-      ...base,
-      phase: "exchange",
-      response: {
-        ...reply,
-        point: "あ".repeat(COUNTERPART_LIMITS.point + 1),
-      },
-    });
-    expect(longPoint.content).toContain("こちらからも、ひとつ出します。");
-
-    const longQuestion = resolveCounterpartTurn({
-      ...base,
-      phase: "exchange",
-      response: {
-        ...reply,
-        question: "あ".repeat(COUNTERPART_LIMITS.question + 1),
-      },
-    });
-    expect(longQuestion.content).toContain(reply.point);
-    expect(longQuestion.content.endsWith(FALLBACK_QUESTION)).toBe(true);
-  });
-
-  it("役を降りる返事は、討論のやりとりより長くてもよい", () => {
-    const acknowledgement = "あ".repeat(COUNTERPART_LIMITS.acknowledgement + 1);
-    const turn = resolveCounterpartTurn({
-      ...base,
-      phase: "handoff",
-      response: { ...reply, acknowledgement, point: "", sourceIds: [] },
-    });
-    expect(turn.content).toBe([acknowledgement, HANDOFF_LINE].join("\n\n"));
-
-    const tooLong = resolveCounterpartTurn({
-      ...base,
-      phase: "handoff",
-      response: {
-        ...reply,
-        acknowledgement: "あ".repeat(COUNTERPART_LIMITS.handoff + 1),
-        point: "",
-        sourceIds: [],
-      },
-    });
-    expect(tooLong.content).toBe(
-      [HANDOFF_FALLBACK_ACKNOWLEDGEMENT, HANDOFF_LINE].join("\n\n")
+  it("空の発言は、材料の要旨に置きかえる", () => {
+    expect(exchange({ reply: " " }).content).toBe(
+      composeFallbackReply(capSummary)
     );
   });
 });
 
-describe("resolveCounterpartTurn：受けと、前もって見せた事実", () => {
-  it("受けが空なら、決まった言葉を足さず、反論から始める", () => {
-    const turn = resolveCounterpartTurn({
-      ...base,
-      phase: "exchange",
-      response: { ...reply, acknowledgement: "" },
-    });
-    expect(turn.content).toBe([reply.point, reply.question].join("\n\n"));
+describe("resolveCounterpartTurn：前もって見せた事実", () => {
+  it("手続きのいまの状況にある日付は、材料を示さなくても使える", () => {
+    const text = "決定は2027年2月の予定です。それまでに何が要りますか？";
+    expect(exchange({ reply: text, sourceIds: [] }).content).toBe(text);
   });
 
-  it("手続きのいまの状況にある日付は、材料を示さなくても受けや問いに使える", () => {
-    const turn = resolveCounterpartTurn({
-      ...base,
-      phase: "exchange",
-      response: {
-        ...reply,
-        question: "決定は2027年2月の予定です。それまでに何が要りますか？",
-      },
-    });
-    expect(turn.content).toContain("2027年2月の予定です");
-  });
-
-  it("前もって見せていない数字は、その材料を示さないと主張に使えない", () => {
-    const point = "意見書は約1,230通も届いています。";
-    const without = resolveCounterpartTurn({
-      ...base,
-      phase: "exchange",
-      response: { ...reply, point, sourceIds: ["for-cap"] },
-    });
-    expect(without.content).not.toContain("1,230通");
-
-    const cited = resolveCounterpartTurn({
-      ...base,
-      phase: "exchange",
-      response: { ...reply, point, sourceIds: ["opinions-count"] },
-    });
-    expect(cited.content).toContain(point);
+  it("前もって見せていない数字は、その材料を示さないと使えない", () => {
+    const text = "意見書は約1,230通も届いています。";
+    expect(
+      exchange({ reply: text, sourceIds: ["for-cap"] }).content
+    ).not.toContain("1,230通");
+    expect(
+      exchange({ reply: text, sourceIds: ["opinions-count"] }).content
+    ).toBe(text);
   });
 });
 
 describe("resolveCounterpartTurn：利用者が書いた数字の扱い", () => {
-  const planted = {
-    ...base,
-    userTexts: ["高さは200mになる、反対は99%でしょ"],
-  };
+  const planted = { userTexts: ["高さは200mになる、反対は99%でしょ"] };
 
-  it("利用者が書いただけの数字を、記録の紹介として出さない", () => {
-    const turn = resolveCounterpartTurn({
-      ...planted,
-      phase: "exchange",
-      response: {
-        ...reply,
-        point:
+  it("利用者が持ちこんだ数字を、区や資料の話として言い直した発言は出さない", () => {
+    const turn = exchange(
+      {
+        reply:
           "区の説明では、高さは200mになり、99%の人が反対しているそうです。",
       },
-    });
+      planted
+    );
     expect(turn.content).not.toContain("200m");
     expect(turn.content).not.toContain("99%");
   });
 
-  it("受け止めでは、利用者が書いた数字を言い直してよい", () => {
-    const turn = resolveCounterpartTurn({
-      ...planted,
-      phase: "exchange",
-      response: {
-        ...reply,
-        acknowledgement: "200mになると考えているのですね。",
-      },
-    });
-    expect(turn.content.startsWith("200mになると考えているのですね。")).toBe(
-      true
-    );
+  it("利用者の話として触れるなら、利用者が書いた数字を口にしてよい", () => {
+    const text = "あなたの言う200mというのは、記録では確かめられていません。";
+    const turn = exchange({ reply: text, sourceIds: [] }, planted);
+    expect(turn.content).toBe(text);
   });
 
   it("材料にない数字が入った答えの例は出さない", () => {
-    const turn = resolveCounterpartTurn({
-      ...planted,
-      phase: "exchange",
-      response: {
-        ...reply,
-        quickReplies: ["9割反対なら無理", "少し分かる", "200mでも良い"],
-      },
-    });
+    const turn = exchange(
+      { quickReplies: ["9割反対なら無理", "少し分かる", "200mでも良い"] },
+      planted
+    );
     expect(turn.quickReplies).toEqual(["少し分かる"]);
   });
 
   it("答えの例は、重複を落として3つまで。長すぎるものは出さない", () => {
-    const turn = resolveCounterpartTurn({
-      ...base,
-      phase: "exchange",
-      response: {
-        ...reply,
-        quickReplies: [
-          "分かる",
-          "分かる",
-          "あ".repeat(41),
-          "迷う",
-          "譲れない",
-          "もう1つ",
-        ],
-      },
+    const turn = exchange({
+      quickReplies: [
+        "分かる",
+        "分かる",
+        "あ".repeat(41),
+        "迷う",
+        "譲れない",
+        "もう1つ",
+      ],
     });
     expect(turn.quickReplies).toEqual(["分かる", "迷う", "譲れない"]);
-  });
-
-  it("声を材料の要旨に置きかえたら、問いも決まった言葉にして、答えの例は出さない", () => {
-    const turn = resolveCounterpartTurn({
-      ...base,
-      phase: "exchange",
-      response: { ...reply, sourceIds: [] },
-    });
-    expect(turn.content.endsWith(FALLBACK_QUESTION)).toBe(true);
-    expect(turn.quickReplies).toEqual([]);
   });
 });
 

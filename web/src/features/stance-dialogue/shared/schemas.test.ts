@@ -144,10 +144,9 @@ describe("completeRequestSchema", () => {
 describe("counterpartTurnSchema", () => {
   const turn = {
     disposition: "reply",
-    acknowledgement: "",
-    point: "",
+    reply: "",
+    recognition: "",
     sourceIds: [],
-    question: "",
     quickReplies: [],
   };
 
@@ -155,7 +154,7 @@ describe("counterpartTurnSchema", () => {
     expect(
       counterpartTurnSchema.safeParse({
         ...turn,
-        acknowledgement: "あ".repeat(1000),
+        reply: "あ".repeat(1000),
         sourceIds: ["a", "b", "c"],
         quickReplies: ["a", "b", "c", "d"],
       }).success

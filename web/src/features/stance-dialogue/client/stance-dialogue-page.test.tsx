@@ -34,10 +34,10 @@ const API = "/api/dialogue/test";
 
 const reply: CounterpartTurn = {
   disposition: "reply",
-  acknowledgement: "空のことが気になるのですね。",
-  point: "区の説明では、140mは上限を新しくかけるためのものだそうです。",
+  reply:
+    "空が気になるんですね。ただ、区の説明では、140mは上限を新しくかけるためのものだそうです。どう感じますか？",
+  recognition: "",
   sourceIds: ["for-cap"],
-  question: "この説明を聞いて、どう感じますか？",
   quickReplies: ["少し分かる"],
 };
 

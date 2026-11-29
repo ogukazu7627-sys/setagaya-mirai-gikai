@@ -53,6 +53,33 @@ export function findUngroundedNumbers(
   );
 }
 
+/** 記録にあることとして話すときの言葉。 */
+const RECORD_WORDS =
+  /区の|区は|区が|区も|予測|記録|資料|議会|議員|意見書|説明会|審議会/;
+/** 利用者の話として触れるときの言葉。 */
+const USER_WORDS = /あなた|おっしゃ|さっき|先ほど/;
+
+/**
+ * 利用者だけが口にした数字を、記録にあることのように言っている文があるか。
+ * 相手の発言は、利用者の数字に触れてよい（「あなたの言う10階建てなら」）。
+ * ただ、「区の説明では、200mになります」のように、利用者が持ちこんだ数字を
+ * 区や資料の話として言い直すと、裏づけのない数字に根拠があるように見えてしまう。
+ */
+export function restatesUserNumberAsRecord(
+  text: string,
+  recordTexts: readonly string[]
+): boolean {
+  const outsideRecord = new Set(findUngroundedNumbers(text, recordTexts));
+  if (outsideRecord.size === 0) return false;
+  const sentences = text.match(/[^。！？!?]+[。！？!?]*/g) ?? [text];
+  return sentences.some(
+    (sentence) =>
+      extractNumbers(sentence).some((value) => outsideRecord.has(value)) &&
+      RECORD_WORDS.test(sentence) &&
+      !USER_WORDS.test(sentence)
+  );
+}
+
 export function materialText(material: Material) {
   return [
     material.theme,

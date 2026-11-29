@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CHITOSE_KARASUYAMA_TOPIC as topic } from "../chitose-karasuyama/topic";
 import {
-  composeFallbackPoint,
+  composeFallbackReply,
   composeMirrorAsk,
   composeOpening,
 } from "./dialogue-lines";
@@ -86,10 +86,10 @@ describe("composeMirrorAsk", () => {
   });
 });
 
-describe("composeFallbackPoint", () => {
-  it("要旨をかぎ括弧に入れ、中のかぎ括弧は二重かぎ括弧に直す", () => {
-    expect(composeFallbackPoint("140mは「上限」だ、と区は説明している。")).toBe(
-      "こちらからも、ひとつ出します。「140mは『上限』だ、と区は説明している。」"
+describe("composeFallbackReply", () => {
+  it("要旨をかぎ括弧に入れ、中のかぎ括弧は二重かぎ括弧に直して、考えを尋ねる", () => {
+    expect(composeFallbackReply("140mは「上限」だ、と区は説明している。")).toBe(
+      "こちらからも、ひとつ出します。「140mは『上限』だ、と区は説明している。」これについては、どう考えますか？"
     );
   });
 });

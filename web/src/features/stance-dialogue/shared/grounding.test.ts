@@ -6,6 +6,7 @@ import {
   findUngroundedNumbers,
   keepAllowedSourceIds,
   materialsForSide,
+  restatesUserNumberAsRecord,
 } from "./grounding";
 
 describe("extractNumbers", () => {
@@ -102,5 +103,45 @@ describe("findMaterials", () => {
         (material) => material.id
       )
     ).toEqual(["status", "for-cap"]);
+  });
+});
+
+describe("restatesUserNumberAsRecord", () => {
+  const record = ["高さの上限は140mです。"];
+
+  it("利用者が持ちこんだ数字を、区の話として言い直していたら見つける", () => {
+    expect(
+      restatesUserNumberAsRecord("区の説明では、高さは200mになります。", record)
+    ).toBe(true);
+  });
+
+  it("利用者の話として触れているなら、見のがす", () => {
+    expect(
+      restatesUserNumberAsRecord(
+        "あなたの言う200mは、記録では確かめられていません。",
+        record
+      )
+    ).toBe(false);
+  });
+
+  it("区や資料の話をしていない文なら、利用者の数字に触れてよい", () => {
+    expect(
+      restatesUserNumberAsRecord("10階建てなら、空は広く残りますね。", record)
+    ).toBe(false);
+  });
+
+  it("文ごとに見る。区の話の文と、利用者の数字の文が別なら見のがす", () => {
+    expect(
+      restatesUserNumberAsRecord(
+        "区は上限を決めようとしています。10階建てで足りますか？",
+        record
+      )
+    ).toBe(false);
+  });
+
+  it("記録にある数字なら、区の話として言ってよい", () => {
+    expect(
+      restatesUserNumberAsRecord("区の説明では、上限は140mです。", record)
+    ).toBe(false);
   });
 });
