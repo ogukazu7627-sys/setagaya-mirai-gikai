@@ -10,12 +10,13 @@ import {
 } from "../shared/knowledge";
 import {
   type ResolveContext,
+  type ResolvedAnswer,
   resolveAnswerWithDiagnostics,
   resolveGenerationFailure,
 } from "../shared/resolve-answer";
 import { askRequestSchema, type ModelAnswer } from "../shared/schemas";
 import type { ChatAnswer, Passage } from "../shared/types";
-import { buildAnswerPrompt } from "./prompt";
+import { type AnswerRetry, buildAnswerPrompt } from "./prompt";
 
 export type GenerateParams = {
   /** AIへの決まり。 */
@@ -106,6 +107,60 @@ export function createDocumentChatRoutes(
       documents: topic.documents,
     });
 
+    const generate = (
+      found: Retrieved,
+      allowSearch: boolean,
+      retry?: AnswerRetry
+    ) =>
+      deps.generateAnswer({
+        ...buildAnswerPrompt({
+          subject: topic.subject,
+          question,
+          history,
+          provided: found.provided,
+          documents: topic.documents,
+          allowSearch,
+          retry,
+        }),
+        userId: user.id,
+        sessionId,
+        provided: found.provided,
+      });
+
+    /**
+     * 検査に通らなかった答えを、理由を伝えて1回だけ書き直させる。
+     * 書き直した答えも同じ検査にかけ、通ったときだけ出す。
+     * 通らなければ（AIを呼べなかったときも）、最初の結果（AIが根拠に選んだ資料の文）を見せる。
+     */
+    const rewrite = async (
+      found: Retrieved,
+      first: ResolvedAnswer & { model: ModelAnswer }
+    ): Promise<Response> => {
+      const firstJson = (extra: string[]) =>
+        answerJson(first.answer, [...first.diagnostics, ...extra]);
+      if (!first.inspection) return firstJson([]);
+      let model: ModelAnswer;
+      try {
+        model = await generate(found, false, {
+          answer: first.model.answer,
+          inspection: first.inspection,
+        });
+      } catch (error) {
+        if (!deps.isBudgetError(error))
+          console.error("Document chat rewrite failed", errorKind(error));
+        return firstJson(["rewrite failed"]);
+      }
+      const second = resolveAnswerWithDiagnostics(model, context(found));
+      if (second.answer.status !== "answered") {
+        console.warn(
+          "Document chat rewrite withheld",
+          second.diagnostics.join(", ") || model.kind
+        );
+        return firstJson(["rewrite", ...second.diagnostics]);
+      }
+      return answerJson(second.answer, [...first.diagnostics, "rewrite ok"]);
+    };
+
     /**
      * 渡した箇所でAIに聞いて、答えを組み立てる。
      * AIが「別の言葉で探したい」と返したら、探し直して、もう一度だけ聞く。
@@ -116,19 +171,7 @@ export function createDocumentChatRoutes(
     ): Promise<Response> => {
       let model: ModelAnswer;
       try {
-        model = await deps.generateAnswer({
-          ...buildAnswerPrompt({
-            subject: topic.subject,
-            question,
-            history,
-            provided: found.provided,
-            documents: topic.documents,
-            allowSearch,
-          }),
-          userId: user.id,
-          sessionId,
-          provided: found.provided,
-        });
+        model = await generate(found, allowSearch);
       } catch (error) {
         if (deps.isBudgetError(error))
           return errorJson(MESSAGES.limitReached, 429);
@@ -141,14 +184,14 @@ export function createDocumentChatRoutes(
           retrieveAgain(knowledge, found, model.searchQueries),
           false
         );
-      const { answer, diagnostics } = resolveAnswerWithDiagnostics(
-        model,
-        context(found)
-      );
+      const resolved = resolveAnswerWithDiagnostics(model, context(found));
+      if (resolved.diagnostics.length === 0) return answerJson(resolved.answer);
       // どの検査で止めたかだけを残す（質問や答えの中身は出さない）。
-      if (diagnostics.length > 0)
-        console.warn("Document chat answer withheld", diagnostics.join(", "));
-      return answerJson(answer, diagnostics);
+      console.warn(
+        "Document chat answer withheld",
+        resolved.diagnostics.join(", ")
+      );
+      return rewrite(found, { ...resolved, model });
     };
 
     return answerFrom(retrieve(knowledge, question, history), true);
