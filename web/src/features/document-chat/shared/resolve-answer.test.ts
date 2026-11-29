@@ -1,0 +1,683 @@
+import { describe, expect, it } from "vitest";
+import {
+  NO_OPINION_LINE,
+  NOT_FOUND_LINE,
+  NOTHING_RELATED_LINE,
+  WITHHELD_LINE,
+} from "./fixed-lines";
+import {
+  ANSWER_LIMITS,
+  claimsAbsenceFromAllDocuments,
+  excerptOf,
+  quoteInFullSentence,
+  type ResolveContext,
+  resolveAnswer,
+  resolveGenerationFailure,
+  verifyCitations,
+} from "./resolve-answer";
+import type { ModelAnswer } from "./schemas";
+import { testDocument, testPassage } from "./test-helpers";
+
+const wall = testPassage({
+  id: "d1-p30",
+  page: 30,
+  context: "①周辺市街地への配慮",
+  text: "北東側\n・壁面の位置の制限を2.5mから15mに強化\n※第4回で示された所有者案を確認し確保できる距離を設定",
+});
+const units = testPassage({
+  id: "d2-p2",
+  docId: "d2",
+  page: 2,
+  context: "1．所有者からの当日の説明（概要）",
+  text: "現時点では、住戸数は400戸程度、居住人口は1，000人程度になると想定しています。",
+});
+const map = testPassage({
+  id: "d1-p31",
+  page: 31,
+  text: "〔図の中の文字〕\n壁面後退15m\n歩行者通路6m",
+});
+
+const context: ResolveContext = {
+  subject: "駒沢一丁目1番地区（旧林愛作邸）の街づくり",
+  question: "北側の建物はどのくらい離れますか？",
+  provided: [wall, units, map],
+  nearest: [wall, units],
+  documents: [
+    testDocument(),
+    testDocument({
+      id: "d2",
+      title: "第4回意見交換会（令和8年8月2日・3日）開催記録",
+      period: "令和8年8月",
+      kind: "record",
+    }),
+  ],
+};
+
+function answer(overrides: Partial<ModelAnswer>): ModelAnswer {
+  return {
+    kind: "answer",
+    answer:
+      "令和8年11月の第5回意見交換会の配布資料では、北東側の壁面の位置の制限を、2.5mから15mに強化する案が示されています。",
+    citations: [
+      { passageId: "d1-p30", quote: "壁面の位置の制限を2.5mから15mに強化" },
+    ],
+    searchQueries: [],
+    ...overrides,
+  };
+}
+
+describe("verifyCitations", () => {
+  it("渡した箇所にそのままある引用を、資料の側の文で返す", () => {
+    expect(
+      verifyCitations(
+        [
+          {
+            passageId: "d1-p30",
+            quote: "「壁面の位置の制限」を2.5mから15mに強化",
+          },
+        ],
+        context.provided
+      )
+    ).toEqual([
+      {
+        passageId: "d1-p30",
+        docId: "d1",
+        page: 30,
+        quote: "・壁面の位置の制限を2.5mから15mに強化",
+        context: "①周辺市街地への配慮",
+        fromImage: false,
+      },
+    ]);
+  });
+
+  it("渡していない箇所の引用は認めない", () => {
+    expect(
+      verifyCitations(
+        [{ passageId: "d9-p1", quote: "壁面の位置の制限を2.5mから15mに強化" }],
+        context.provided
+      )
+    ).toEqual([]);
+  });
+
+  it("箇所に無い文（言いかえ・数字ちがい）は認めない", () => {
+    expect(
+      verifyCitations(
+        [
+          { passageId: "d1-p30", quote: "壁面の位置の制限を2.5mから20mに強化" },
+          { passageId: "d1-p30", quote: "建物を敷地の境から15m離すことにした" },
+        ],
+        context.provided
+      )
+    ).toEqual([]);
+  });
+
+  it("短すぎる引用は根拠にしない", () => {
+    expect(
+      verifyCitations(
+        [{ passageId: "d1-p30", quote: "15mに強化" }],
+        context.provided
+      )
+    ).toEqual([]);
+  });
+
+  it("文字に起こすときの注記（〔 〕）をふくむ引用は認めない", () => {
+    expect(
+      verifyCitations(
+        [{ passageId: "d1-p31", quote: "〔図の中の文字〕壁面後退15m" }],
+        context.provided
+      )
+    ).toEqual([]);
+  });
+
+  it("引用の長さは、決まった範囲だけ認める", () => {
+    const long = testPassage({ id: "d3-p1", text: "あ".repeat(400) });
+    const quoteOf = (length: number) => [
+      { passageId: "d3-p1", quote: "あ".repeat(length) },
+    ];
+    expect(
+      verifyCitations(quoteOf(ANSWER_LIMITS.quoteMin - 1), [long])
+    ).toEqual([]);
+    expect(
+      verifyCitations(quoteOf(ANSWER_LIMITS.quoteMin), [long])
+    ).toHaveLength(1);
+    expect(
+      verifyCitations(quoteOf(ANSWER_LIMITS.quoteMax), [long])
+    ).toHaveLength(1);
+    expect(
+      verifyCitations(quoteOf(ANSWER_LIMITS.quoteMax + 1), [long])
+    ).toEqual([]);
+  });
+
+  it("箇所の id の前後に空白が付いていても、同じ箇所として扱う", () => {
+    expect(
+      verifyCitations(
+        [
+          {
+            passageId: " d1-p30\n",
+            quote: "壁面の位置の制限を2.5mから15mに強化",
+          },
+        ],
+        context.provided
+      )
+    ).toHaveLength(1);
+  });
+
+  it("画像のページから起こした箇所の引用には、その印を付ける", () => {
+    const image = testPassage({
+      id: "d1-p40",
+      text: "公園を旧林愛作邸をより近くから眺められる形状にする",
+      fromImage: true,
+    });
+    expect(
+      verifyCitations(
+        [{ passageId: "d1-p40", quote: "より近くから眺められる形状にする" }],
+        [image]
+      )[0].fromImage
+    ).toBe(true);
+  });
+
+  it("同じ文を指す引用は1つにまとめ、決まった数までにする", () => {
+    const same = {
+      passageId: "d1-p30",
+      quote: "壁面の位置の制限を2.5mから15mに強化",
+    };
+    expect(verifyCitations([same, same], context.provided)).toHaveLength(1);
+    // 同じ行の中の2か所を引用しても、見せる文は1つ。
+    expect(
+      verifyCitations(
+        [
+          { passageId: "d1-p30", quote: "第4回で示された所有者案を確認" },
+          { passageId: "d1-p30", quote: "確保できる距離を設定" },
+        ],
+        context.provided
+      )
+    ).toHaveLength(1);
+    const lines = Array.from(
+      { length: ANSWER_LIMITS.sources + 2 },
+      (_, index) => `これは${index}番めの行に書いた説明の文です。`
+    );
+    const many = testPassage({ id: "d4-p1", text: lines.join("\n") });
+    expect(
+      verifyCitations(
+        lines.map((quote) => ({ passageId: "d4-p1", quote })),
+        [many]
+      )
+    ).toHaveLength(ANSWER_LIMITS.sources);
+  });
+});
+
+describe("quoteInFullSentence（引用を文の切れ目まで広げる）", () => {
+  const text =
+    "区の考え方です。高さ60mとする案は採用しないこととしました。\n壁面の位置の制限は2.5mとします";
+  const spanOf = (quote: string) => {
+    const start = text.indexOf(quote);
+    return { start, end: start + quote.length };
+  };
+
+  it("文の途中だけを引用しても、その文の頭から句点までを見せる", () => {
+    expect(quoteInFullSentence(text, spanOf("案は採用しないこと"))).toBe(
+      "高さ60mとする案は採用しないこととしました。"
+    );
+  });
+
+  it("否定の手前で切った引用は認めない（意味が逆になるため）", () => {
+    expect(
+      quoteInFullSentence(text, spanOf("高さ60mとする案は採用"))
+    ).toBeNull();
+  });
+
+  it("句点の無い行は、行の終わりまでを見せる", () => {
+    expect(quoteInFullSentence(text, spanOf("制限は2.5m"))).toBe(
+      "壁面の位置の制限は2.5mとします"
+    );
+  });
+
+  it("文が長すぎるときは、AIが示した所だけを見せ、続きがあることを「…」で示す", () => {
+    const long = `${"あ".repeat(300)}という説明があり、高さは25mとする案です。`;
+    const start = long.indexOf("という説明");
+    expect(
+      quoteInFullSentence(long, {
+        start,
+        end: start + "という説明があり".length,
+      })
+    ).toBe("という説明があり…");
+  });
+});
+
+describe("resolveAnswer", () => {
+  it("引用も数字も資料にあれば、答えをそのまま出す", () => {
+    const resolved = resolveAnswer(answer({}), context);
+    expect(resolved.status).toBe("answered");
+    expect(resolved.sources).toHaveLength(1);
+    expect(resolved.related).toEqual([]);
+  });
+
+  it("引用がひとつも資料と合わなければ、答えを止めて近い箇所を見せる", () => {
+    const resolved = resolveAnswer(
+      answer({
+        citations: [{ passageId: "d1-p30", quote: "壁面を20m後退させる" }],
+      }),
+      context
+    );
+    expect(resolved.status).toBe("withheld");
+    expect(resolved.text).toBe(WITHHELD_LINE);
+    expect(resolved.sources).toEqual([]);
+    expect(resolved.related.map((source) => source.passageId)).toEqual([
+      "d1-p30",
+      "d2-p2",
+    ]);
+  });
+
+  it("引用した箇所に無い数字が答えにあれば、止める", () => {
+    const resolved = resolveAnswer(
+      answer({
+        answer:
+          "北東側の壁面の位置の制限を2.5mから15mに強化する案で、建物は8階建てになります。",
+      }),
+      context
+    );
+    expect(resolved.status).toBe("withheld");
+  });
+
+  it("引用していない箇所の数字は、渡した箇所にあっても根拠にしない", () => {
+    const resolved = resolveAnswer(
+      answer({
+        answer: "壁面の位置の制限を15mに強化する案で、住戸数は400戸程度です。",
+      }),
+      context
+    );
+    expect(resolved.status).toBe("withheld");
+  });
+
+  it("資料の名前と時期、質問に出てくる数字は、答えに書いてよい", () => {
+    const resolved = resolveAnswer(
+      answer({
+        answer:
+          "第4回意見交換会（令和8年8月2日・3日）の開催記録では、所有者が、住戸数は400戸程度、居住人口は1,000人程度と説明しています。",
+        citations: [
+          {
+            passageId: "d2-p2",
+            quote: "住戸数は400戸程度、居住人口は1，000人程度",
+          },
+        ],
+      }),
+      { ...context, question: "何戸くらい建ちますか？" }
+    );
+    expect(resolved.status).toBe("answered");
+  });
+
+  it("質問に出てきた数字は、答えに書いてよい", () => {
+    const resolved = resolveAnswer(
+      answer({
+        answer:
+          "140mという高さは、今回探した箇所には見当たりませんでした。壁面の位置の制限を2.5mから15mに強化する案は示されています。",
+      }),
+      { ...context, question: "140mのビルが建つのですか？" }
+    );
+    expect(resolved.status).toBe("answered");
+  });
+
+  it("質問に出てきた数字でも、引用がひとつも合わなければ答えは出さない", () => {
+    const resolved = resolveAnswer(
+      answer({
+        answer: "140mのビルが建ちます。",
+        citations: [
+          { passageId: "d1-p30", quote: "140mのビルが建つ計画である" },
+        ],
+      }),
+      { ...context, question: "140mのビルが建つのですか？" }
+    );
+    expect(resolved.status).toBe("withheld");
+  });
+
+  it("答えの前後の空白は落とす", () => {
+    const resolved = resolveAnswer(
+      answer({
+        answer: "\n 壁面の位置の制限を2.5mから15mに強化する案です。 \n",
+      }),
+      context
+    );
+    expect(resolved.text).toBe(
+      "壁面の位置の制限を2.5mから15mに強化する案です。"
+    );
+  });
+
+  it("和暦を西暦で言いかえた年は、同じ年として認める", () => {
+    const resolved = resolveAnswer(
+      answer({
+        answer:
+          "2026年11月の配布資料では、壁面の位置の制限を2.5mから15mに強化する案が示されています。",
+      }),
+      context
+    );
+    expect(resolved.status).toBe("answered");
+  });
+
+  it("長すぎる答え、リンクを書いた答え、空の答えは止める", () => {
+    const base = "壁面の位置の制限を2.5mから15mに強化する案です。";
+    expect(
+      resolveAnswer(answer({ answer: base.repeat(40) }), context).status
+    ).toBe("withheld");
+    expect(
+      resolveAnswer(
+        answer({ answer: `${base}くわしくは https://example.com へ。` }),
+        context
+      ).status
+    ).toBe("withheld");
+    expect(resolveAnswer(answer({ answer: "  " }), context).status).toBe(
+      "withheld"
+    );
+  });
+
+  it("資料に無いときは、決まった言葉と近い箇所を返す", () => {
+    const resolved = resolveAnswer(
+      answer({ kind: "not_found", answer: "", citations: [] }),
+      context
+    );
+    expect(resolved).toMatchObject({
+      status: "not_found",
+      text: NOT_FOUND_LINE,
+      sources: [],
+    });
+    expect(resolved.related).toHaveLength(2);
+  });
+
+  it("近い箇所は、決まった数までしか見せない", () => {
+    const many = Array.from({ length: ANSWER_LIMITS.related + 2 }, (_, index) =>
+      testPassage({ id: `d1-p${50 + index}`, text: `箇所${index}の文です。` })
+    );
+    const resolved = resolveAnswer(
+      answer({ kind: "not_found", answer: "", citations: [] }),
+      { ...context, nearest: many }
+    );
+    expect(resolved.related.map((source) => source.passageId)).toEqual(
+      many.slice(0, ANSWER_LIMITS.related).map((passage) => passage.id)
+    );
+  });
+
+  it("AIが書いた文は、資料に無いときには出さない", () => {
+    const resolved = resolveAnswer(
+      answer({ kind: "not_found", answer: "一般には、こうなります。" }),
+      context
+    );
+    expect(resolved.text).toBe(NOT_FOUND_LINE);
+  });
+
+  it("探し直しを2回たのまれたら、見つからなかったものとして扱う", () => {
+    expect(
+      resolveAnswer(
+        answer({
+          kind: "search",
+          answer: "",
+          citations: [],
+          searchQueries: ["a"],
+        }),
+        context
+      ).status
+    ).toBe("not_found");
+  });
+
+  it("意見を求められたとき・関係のない質問には、決まった言葉だけを返す", () => {
+    expect(
+      resolveAnswer(
+        answer({ kind: "no_opinion", answer: "私は賛成です。" }),
+        context
+      )
+    ).toEqual({
+      status: "no_opinion",
+      text: NO_OPINION_LINE,
+      sources: [],
+      related: [],
+    });
+    const out = resolveAnswer(answer({ kind: "out_of_scope" }), context);
+    expect(out.status).toBe("out_of_scope");
+    expect(out.text).toContain(context.subject);
+    expect(out.related).toEqual([]);
+  });
+});
+
+describe("claimsAbsenceFromAllDocuments", () => {
+  it("資料ぜんたいに無いと言い切る文を見つける", () => {
+    for (const text of [
+      "資料には、深沢ハウスについての記述はなく、比べることはできません。",
+      "資料には、総事業費は書かれていません。",
+      "区の資料に、税金の金額の記載はありません。",
+      "資料の中に、その数字は見当たりません。",
+      "資料では、建物の階数は書かれていません。",
+      "資料には、総事業費は記載されていません。",
+      "資料には、その点は明記されていません。",
+      "どの資料にも、交通量の調査は書かれていない。",
+      "区の公式資料に、その情報はございません。",
+      "資料には、建物の見た目についての記載はありません。",
+      "資料には、開発の範囲の外の道路についての説明はありません。",
+    ])
+      expect(claimsAbsenceFromAllDocuments(text), text).toBe(true);
+  });
+
+  it("書かれていることと、無いことが同じ文に混ざっていても、言い切りとして止める", () => {
+    expect(
+      claimsAbsenceFromAllDocuments(
+        "資料には25mと書かれていますが、階数は書かれていません。"
+      )
+    ).toBe(true);
+  });
+
+  it("「！」で終わる文も、1つの文として見る", () => {
+    expect(
+      claimsAbsenceFromAllDocuments("資料には、その数字は書かれていません！")
+    ).toBe(true);
+  });
+
+  it("読んだ範囲をことわっていれば、言い切りにはあたらない", () => {
+    for (const text of [
+      "今回探した箇所には、総事業費は見当たりませんでした。",
+      "渡された資料には、交通量の調査結果は書かれていません。",
+      "今回確かめた箇所の資料には、総事業費は記載されていません。",
+    ])
+      expect(claimsAbsenceFromAllDocuments(text), text).toBe(false);
+  });
+
+  it("資料に書かれていることを伝える文は、あたらない", () => {
+    for (const text of [
+      "令和8年8月の開催記録では、区は「25m以上の高さを認めているのでもありません」と説明しています。",
+      "資料によると、容積率の上限は緩和しないとされています。",
+      "資料によれば、文化財の指定はまだ示されていません。",
+      "区の資料により、高さの案が示されていません、という意見が出ています。",
+      "配布資料には、25mとする場合の7つの要件が書かれています。",
+    ])
+      expect(claimsAbsenceFromAllDocuments(text), text).toBe(false);
+  });
+});
+
+describe("resolveAnswer（資料に無いという言い切り）", () => {
+  it("引用が合っていても、資料ぜんたいに無いと言い切った答えは止める", () => {
+    const resolved = resolveAnswer(
+      answer({
+        answer:
+          "資料には、建物の階数は書かれていません。壁面の位置の制限を2.5mから15mに強化する案は示されています。",
+      }),
+      context
+    );
+    expect(resolved.status).toBe("withheld");
+  });
+});
+
+describe("resolveAnswer（引用と関係のない話を止める）", () => {
+  it("引用は合っていても、答えの言葉が引用した箇所とかけ離れていれば止める", () => {
+    const resolved = resolveAnswer(
+      answer({
+        answer: "区は、旧林愛作邸を取り壊すことを正式に決めました。",
+      }),
+      context
+    );
+    expect(resolved.status).toBe("withheld");
+  });
+
+  it("資料の言葉で書いた文に、関係のない文を足しても止める", () => {
+    const resolved = resolveAnswer(
+      answer({
+        answer:
+          "北東側の壁面の位置の制限を、2.5mから15mに強化する案です。また、マンションの販売は来年の春に始まる見込みです。",
+      }),
+      context
+    );
+    expect(resolved.status).toBe("withheld");
+  });
+
+  it("利用者が質問に書いた数字を、資料の数字のように言い直した答えは止める", () => {
+    const resolved = resolveAnswer(
+      answer({
+        answer:
+          "壁面の位置の制限は強化され、高さは60mまで認められることが決まっています。",
+      }),
+      { ...context, question: "高さ60mって本当？" }
+    );
+    expect(resolved.status).toBe("withheld");
+  });
+
+  it("漢数字に書きかえた、資料に無い数は止める", () => {
+    const resolved = resolveAnswer(
+      answer({
+        answer:
+          "壁面の位置の制限を強化する案で、建物の高さは六十メートルまで認められます。",
+      }),
+      context
+    );
+    expect(resolved.status).toBe("withheld");
+  });
+
+  it("資料に無い「第◯回」は止める", () => {
+    const resolved = resolveAnswer(
+      answer({
+        answer:
+          "第9回意見交換会の配布資料では、壁面の位置の制限を2.5mから15mに強化する案が示されています。",
+      }),
+      context
+    );
+    expect(resolved.status).toBe("withheld");
+  });
+
+  it("資料にある年と月を組みかえた日付は止める", () => {
+    const passage = testPassage({
+      id: "d1-p8",
+      text: "令和7年3月に、保存範囲についての説明会を開催しました。",
+    });
+    const resolved = resolveAnswer(
+      answer({
+        answer: "令和8年3月に、保存範囲についての説明会を開催しました。",
+        citations: [
+          {
+            passageId: "d1-p8",
+            quote: "保存範囲についての説明会を開催しました",
+          },
+        ],
+      }),
+      { ...context, provided: [passage] }
+    );
+    expect(resolved.status).toBe("withheld");
+  });
+
+  it("「www.」で始まるリンクも止める", () => {
+    const resolved = resolveAnswer(
+      answer({
+        answer:
+          "壁面の位置の制限を2.5mから15mに強化する案です。くわしくは www.example.com へ。",
+      }),
+      context
+    );
+    expect(resolved.status).toBe("withheld");
+  });
+});
+
+describe("resolveAnswer（だれの言葉か）", () => {
+  const opinion = testPassage({
+    id: "d2-p7",
+    docId: "d2",
+    context: "◆道路 ＞ ご意見及びご質問",
+    role: "ご意見及びご質問",
+    text: "区は、床面積の規模が現行の基準と同程度であることを理由に、大規模な影響は生じにくいとしています。資料はありますか。",
+  });
+  const ward = testPassage({
+    id: "d2-p8",
+    docId: "d2",
+    context: "◆道路 ＞ 世田谷区の考え方",
+    role: "世田谷区の考え方",
+    text: "床面積の規模が現行の基準と同程度であることから、大規模な影響は生じにくいと考えています。",
+  });
+  const about = {
+    answer:
+      "区は、床面積の規模が現行の基準と同程度であることを理由に、大規模な影響は生じにくいとしています。",
+  };
+
+  it("参加者の意見だけを根拠に、区の説明のように書いた答えは止める", () => {
+    const resolved = resolveAnswer(
+      answer({
+        ...about,
+        citations: [
+          { passageId: "d2-p7", quote: "大規模な影響は生じにくいとしています" },
+        ],
+      }),
+      { ...context, provided: [opinion, ward] }
+    );
+    expect(resolved.status).toBe("withheld");
+  });
+
+  it("区の説明の箇所を根拠にしていれば、出す", () => {
+    const resolved = resolveAnswer(
+      answer({
+        ...about,
+        citations: [
+          {
+            passageId: "d2-p8",
+            quote: "大規模な影響は生じにくいと考えています",
+          },
+        ],
+      }),
+      { ...context, provided: [opinion, ward] }
+    );
+    expect(resolved.status).toBe("answered");
+  });
+
+  it("参加者の意見として伝える文は、参加者の箇所だけを根拠にしてよい", () => {
+    const resolved = resolveAnswer(
+      answer({
+        answer:
+          "参加者からは、区は大規模な影響は生じにくいとしているが資料はあるのか、という質問が出ています。",
+        citations: [
+          { passageId: "d2-p7", quote: "大規模な影響は生じにくいとしています" },
+        ],
+      }),
+      { ...context, provided: [opinion, ward] }
+    );
+    expect(resolved.status).toBe("answered");
+  });
+});
+
+describe("resolveGenerationFailure", () => {
+  it("AIを呼べなかったときも、近い箇所は見せる", () => {
+    const resolved = resolveGenerationFailure(context);
+    expect(resolved.status).toBe("withheld");
+    expect(resolved.related).toHaveLength(2);
+  });
+
+  it("近い箇所も無ければ、その旨の言葉にする", () => {
+    expect(resolveGenerationFailure({ ...context, nearest: [] }).text).toBe(
+      NOTHING_RELATED_LINE
+    );
+  });
+});
+
+describe("excerptOf", () => {
+  it("短い文はそのまま返す", () => {
+    expect(excerptOf("短い文。\n次の行。", 100)).toBe("短い文。 次の行。");
+  });
+
+  it("長い文は、文の切れ目で切る", () => {
+    const text = `${"あ".repeat(30)}。${"い".repeat(30)}。`;
+    expect(excerptOf(text, 40)).toBe(`${"あ".repeat(30)}。`);
+  });
+
+  it("切れ目が無ければ、決まった長さで切って「…」を付ける", () => {
+    expect(excerptOf("あ".repeat(50), 10)).toBe(`${"あ".repeat(10)}…`);
+  });
+});
