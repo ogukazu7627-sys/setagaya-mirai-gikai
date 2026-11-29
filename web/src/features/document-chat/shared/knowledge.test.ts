@@ -82,6 +82,13 @@ describe("retrieve（めずらしい言葉と、やりとりの扱い）", () =>
     expect(found.nearest.map((passage) => passage.id)).toContain("d1-p3");
   });
 
+  it("前の質問のめずらしい言葉は、先頭に並べない（話題が変わったあとに、前の話題の箇所を先に見せないため）", () => {
+    const found = retrieve(knowledge, "公園はできますか", [
+      { role: "user", text: "住戸数は何戸ですか" },
+    ]);
+    expect(found.nearest[0].id).toBe("d1-p3");
+  });
+
   it("やりとりにAIの答えしか無ければ、質問の言葉だけで探す", () => {
     const alone = retrieve(knowledge, "公園", []);
     const withAssistant = retrieve(knowledge, "公園", [

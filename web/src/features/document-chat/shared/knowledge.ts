@@ -75,18 +75,22 @@ function questionQueries(
   ];
 }
 
-/** めずらしい言葉がそのまま出てくる箇所を先に、そのあとに言葉の近い箇所を、重ならないように並べる。 */
+/**
+ * めずらしい言葉がそのまま出てくる箇所を先に、そのあとに言葉の近い箇所を、重ならないように並べる。
+ * めずらしい言葉は exactText（いまの質問や、探し直しの言葉）からだけ拾う。
+ * 前の質問の言葉まで拾うと、話題が変わったあとも、前の話題の箇所が先頭に並んでしまう。
+ */
 function searchNearest(
   knowledge: DocumentChatKnowledge,
   queries: readonly SearchQuery[],
+  exactText: string,
   exclude: ReadonlySet<string>,
   limit: number
 ): Passage[] {
-  const exact = findExactTermPassages(
-    knowledge.index,
-    queries.map((query) => query.text).join("\n"),
-    { ...RETRIEVAL.exactTerm, exclude }
-  );
+  const exact = findExactTermPassages(knowledge.index, exactText, {
+    ...RETRIEVAL.exactTerm,
+    exclude,
+  });
   const taken = new Set([...exclude, ...exact.map((passage) => passage.id)]);
   const near = searchPassages(
     knowledge.index,
@@ -106,6 +110,7 @@ export function retrieve(
   const nearest = searchNearest(
     knowledge,
     questionQueries(question, history),
+    question,
     pinnedIds,
     RETRIEVAL.limit
   );
@@ -130,6 +135,7 @@ export function retrieveAgain(
   const added = searchNearest(
     knowledge,
     queries,
+    queries.map((query) => query.text).join("\n"),
     exclude,
     RETRIEVAL.addOnRetry
   );

@@ -244,7 +244,8 @@ describe("createDocumentChatRoutes", () => {
     });
   });
 
-  it("AIが資料に無いことを書いたら、答えを出さない", async () => {
+  it("AIが資料に無いことを書いたら、答えを出さず、AIが根拠に選んだ資料の文を見せる", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { ask } = setup({
       generateAnswer: async () => ({
         ...grounded,
@@ -256,6 +257,41 @@ describe("createDocumentChatRoutes", () => {
     expect(answer.status).toBe("withheld");
     expect(answer.text).not.toContain("60m");
     expect(answer.sources).toEqual([]);
+    expect(answer.related[0]).toMatchObject({
+      passageId: "d1-p2",
+      quote:
+        "建築物等の高さの最高限度は、要件に適合する場合は25mとする案です。",
+    });
+    warn.mockRestore();
+  });
+
+  it("検査で止めたときは、どの検査で外れたかだけを返してログに残す（答えの中身は出さない）", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { ask } = setup({
+      generateAnswer: async () => ({
+        ...grounded,
+        answer: "高さは60mまで認められます。",
+      }),
+    });
+    const { data } = await ask(question);
+    const { diagnostics } = data as AskResponse;
+    expect(diagnostics).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^number \d+件$/)])
+    );
+    expect(JSON.stringify(data)).not.toContain("60m");
+    expect(warn).toHaveBeenCalledWith(
+      "Document chat answer withheld",
+      expect.stringContaining("number")
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("60m");
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(question.question);
+    warn.mockRestore();
+  });
+
+  it("答えを出したときは、検査の結果を付けない", async () => {
+    const { ask } = setup();
+    const { data } = await ask(question);
+    expect(data).not.toHaveProperty("diagnostics");
   });
 
   it("AIを呼べなくても、近い箇所を資料の文のまま返す", async () => {

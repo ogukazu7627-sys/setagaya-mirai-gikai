@@ -74,4 +74,11 @@ export const chatAnswerSchema = z.object({
   related: z.array(answerSourceSchema),
 });
 
-export const askResponseSchema = z.object({ answer: chatAnswerSchema });
+export const askResponseSchema = z.object({
+  answer: chatAnswerSchema,
+  /**
+   * 検査で答えを止めたときの、外れた検査の一覧（「sentence_overlap 4/10」など）。
+   * 答えの中身はふくまない。画面には出さず、どの検査が効きすぎているかを確かめるのに使う。
+   */
+  diagnostics: z.array(z.string()).optional(),
+});

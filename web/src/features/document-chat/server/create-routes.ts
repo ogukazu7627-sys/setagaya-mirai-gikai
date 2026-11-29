@@ -10,7 +10,7 @@ import {
 } from "../shared/knowledge";
 import {
   type ResolveContext,
-  resolveAnswer,
+  resolveAnswerWithDiagnostics,
   resolveGenerationFailure,
 } from "../shared/resolve-answer";
 import { askRequestSchema, type ModelAnswer } from "../shared/schemas";
@@ -52,8 +52,11 @@ function errorJson(message: string, status: number) {
   return NextResponse.json({ error: message }, { status });
 }
 
-function answerJson(answer: ChatAnswer) {
-  return NextResponse.json({ answer } satisfies AskResponse);
+function answerJson(answer: ChatAnswer, diagnostics: string[] = []) {
+  return NextResponse.json({
+    answer,
+    ...(diagnostics.length > 0 ? { diagnostics } : {}),
+  } satisfies AskResponse);
 }
 
 /** ログに残す、失敗の種類。質問や答えの中身は出さない。 */
@@ -138,7 +141,14 @@ export function createDocumentChatRoutes(
           retrieveAgain(knowledge, found, model.searchQueries),
           false
         );
-      return answerJson(resolveAnswer(model, context(found)));
+      const { answer, diagnostics } = resolveAnswerWithDiagnostics(
+        model,
+        context(found)
+      );
+      // どの検査で止めたかだけを残す（質問や答えの中身は出さない）。
+      if (diagnostics.length > 0)
+        console.warn("Document chat answer withheld", diagnostics.join(", "));
+      return answerJson(answer, diagnostics);
     };
 
     return answerFrom(retrieve(knowledge, question, history), true);

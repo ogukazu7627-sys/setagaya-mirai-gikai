@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  NO_JUDGEMENT_SENTENCE,
   NO_OPINION_LINE,
   NOT_FOUND_LINE,
   NOTHING_RELATED_LINE,
@@ -9,9 +10,11 @@ import {
   ANSWER_LIMITS,
   claimsAbsenceFromAllDocuments,
   excerptOf,
+  inspectCitations,
   quoteInFullSentence,
   type ResolveContext,
   resolveAnswer,
+  resolveAnswerWithDiagnostics,
   resolveGenerationFailure,
   verifyCitations,
 } from "./resolve-answer";
@@ -203,6 +206,60 @@ describe("verifyCitations", () => {
         [many]
       )
     ).toHaveLength(ANSWER_LIMITS.sources);
+  });
+});
+
+describe("inspectCitations（引用を認めなかった理由）", () => {
+  const rejected = (passageId: string, quote: string, passages = [wall, map]) =>
+    inspectCitations([{ passageId, quote }], passages).rejected;
+
+  it("渡していない箇所の id", () => {
+    expect(rejected("zz-p1", "壁面の位置の制限を2.5mから15mに強化")).toEqual([
+      "unknown_id",
+    ]);
+  });
+
+  it("短すぎる引用・長すぎる引用", () => {
+    expect(rejected("d1-p30", "15mに強化")).toEqual(["too_short"]);
+    expect(rejected("d1-p30", "壁面の位置の制限を強化".repeat(20))).toEqual([
+      "too_long",
+    ]);
+  });
+
+  it("箇所に無い文", () => {
+    expect(rejected("d1-p30", "壁面を20m後退させることにした")).toEqual([
+      "not_in_passage",
+    ]);
+  });
+
+  it("文字に起こすときの注記をふくむ引用", () => {
+    expect(rejected("d1-p31", "図の中の文字 壁面後退15m")).toEqual([
+      "editorial_note",
+    ]);
+  });
+
+  it("否定の手前で切った引用", () => {
+    const dropped = testPassage({
+      id: "d1-p40",
+      text: "東側方位別斜線制限を残す案は採用しないこととしました。",
+    });
+    expect(
+      rejected("d1-p40", "東側方位別斜線制限を残す案は採用", [dropped])
+    ).toEqual(["cut_before_negation"]);
+  });
+
+  it("認めた引用には、理由を付けない", () => {
+    const inspected = inspectCitations(
+      [
+        { passageId: "d1-p30", quote: "壁面の位置の制限を2.5mから15mに強化" },
+        { passageId: "d1-p30", quote: "壁面を20m後退させることにした" },
+      ],
+      [wall]
+    );
+    expect(inspected.verified.map((source) => source.passageId)).toEqual([
+      "d1-p30",
+    ]);
+    expect(inspected.rejected).toEqual(["not_in_passage"]);
   });
 });
 
@@ -436,6 +493,129 @@ describe("resolveAnswer", () => {
   });
 });
 
+describe("resolveAnswer（止めたときに見せる箇所）", () => {
+  // 引用は資料と合っているが、引用した箇所に無い数字（8階建て）を書いた答え。
+  const ungrounded = answer({
+    answer: "住戸数は400戸程度で、建物は8階建てになります。",
+    citations: [{ passageId: "d2-p2", quote: "住戸数は400戸程度" }],
+  });
+
+  it("AIが根拠に選んだ資料の文を先に見せ、そのあとに質問に近い箇所を足す", () => {
+    const resolved = resolveAnswer(ungrounded, context);
+    expect(resolved.status).toBe("withheld");
+    expect(resolved.text).toBe(WITHHELD_LINE);
+    expect(resolved.sources).toEqual([]);
+    // 近い順では壁面の箇所（d1-p30）が先だが、AIが選んだ住戸数の箇所を先にする。同じ箇所は重ねない。
+    expect(resolved.related.map((source) => source.passageId)).toEqual([
+      "d2-p2",
+      "d1-p30",
+    ]);
+    expect(resolved.related[0].quote).toBe(
+      "現時点では、住戸数は400戸程度、居住人口は1，000人程度になると想定しています。"
+    );
+  });
+
+  it("見せるのは資料の文だけで、止めた答えの文は入れない", () => {
+    const resolved = resolveAnswer(ungrounded, context);
+    const shown = JSON.stringify(resolved);
+    expect(shown).not.toContain("8階建て");
+    for (const source of resolved.related) {
+      const passage = context.provided.find(
+        (item) => item.id === source.passageId
+      );
+      expect(passage?.text.replace(/\s+/g, " ")).toContain(
+        source.quote.replace(/…$/, "")
+      );
+    }
+  });
+
+  it("AIが選んだ箇所が、近い箇所として見せる数より多くても、確かめたものは全部見せる", () => {
+    const lines = [
+      "東側の壁面の位置の制限を強化します。",
+      "北側凸状部分を空地に指定します。",
+      "公園を旧林愛作邸の近くに配置します。",
+      "周辺交通環境への配慮は次回に説明します。",
+    ];
+    const passages = lines.map((text, index) =>
+      testPassage({ id: `d1-p${index + 50}`, page: index + 50, text })
+    );
+    const resolved = resolveAnswer(
+      answer({
+        answer: "見直しは4つで、建物は8階建てになります。",
+        citations: passages.map((passage) => ({
+          passageId: passage.id,
+          quote: passage.text,
+        })),
+      }),
+      { ...context, provided: passages, nearest: passages }
+    );
+    expect(resolved.status).toBe("withheld");
+    expect(resolved.related.map((source) => source.passageId)).toEqual(
+      passages.map((passage) => passage.id)
+    );
+    expect(resolved.related.length).toBeGreaterThan(ANSWER_LIMITS.related);
+  });
+});
+
+describe("resolveAnswerWithDiagnostics（どの検査で止めたか）", () => {
+  it("出した答えと、決まった言葉の返事には、何も付けない", () => {
+    expect(
+      resolveAnswerWithDiagnostics(answer({}), context).diagnostics
+    ).toEqual([]);
+    for (const kind of ["not_found", "no_opinion", "out_of_scope"] as const)
+      expect(
+        resolveAnswerWithDiagnostics(
+          answer({ kind, answer: "", citations: [] }),
+          context
+        ).diagnostics
+      ).toEqual([]);
+  });
+
+  it("引用した箇所に無い数字で止めたら、その検査の名前と件数を返す", () => {
+    const { answer: resolved, diagnostics } = resolveAnswerWithDiagnostics(
+      answer({
+        answer:
+          "北東側の壁面の位置の制限を2.5mから15mに強化する案で、建物は8階建てになります。",
+      }),
+      context
+    );
+    expect(resolved.status).toBe("withheld");
+    expect(diagnostics).toContain("number 1件");
+  });
+
+  it("引用が合わずに止めたら、認めなかった理由も返す", () => {
+    const { diagnostics } = resolveAnswerWithDiagnostics(
+      answer({
+        citations: [{ passageId: "d1-p30", quote: "壁面を20m後退させる" }],
+      }),
+      context
+    );
+    expect(diagnostics).toContain("no_citation 0/1");
+    expect(diagnostics).toContain("citation not_in_passage");
+  });
+
+  it("言葉がかけ離れた文で止めたら、重なりの割合を返す", () => {
+    const { diagnostics } = resolveAnswerWithDiagnostics(
+      answer({ answer: "区は、旧林愛作邸を取り壊すことを正式に決めました。" }),
+      context
+    );
+    expect(diagnostics.join("\n")).toMatch(/sentence_overlap \d+\/\d+/);
+  });
+
+  it("答えの中身（文や数字）は、ひとつも入れない", () => {
+    const { diagnostics } = resolveAnswerWithDiagnostics(
+      answer({
+        answer:
+          "区は、旧林愛作邸を取り壊すことを正式に決めました。資料には、高さ60mの記載はありません。販売は令和9年4月です。",
+      }),
+      context
+    );
+    expect(diagnostics.length).toBeGreaterThan(0);
+    for (const line of diagnostics)
+      expect(line).toMatch(/^[a-z_]+(?: [a-z_]+)?(?: \d+(?:\/\d+)?[件字]?)?$/);
+  });
+});
+
 describe("claimsAbsenceFromAllDocuments", () => {
   it("資料ぜんたいに無いと言い切る文を見つける", () => {
     for (const text of [
@@ -582,6 +762,37 @@ describe("resolveAnswer（引用と関係のない話を止める）", () => {
       answer({
         answer:
           "壁面の位置の制限を2.5mから15mに強化する案です。くわしくは www.example.com へ。",
+      }),
+      context
+    );
+    expect(resolved.status).toBe("withheld");
+  });
+});
+
+describe("resolveAnswer（評価を求める言葉が混ざった質問）", () => {
+  it("事実は資料から答え、評価の部分を決まった文でことわった答えは出す", () => {
+    const resolved = resolveAnswer(
+      answer({
+        answer: `北東側の壁面の位置の制限を、2.5mから15mに強化する案です。${NO_JUDGEMENT_SENTENCE}`,
+      }),
+      context
+    );
+    expect(resolved.status).toBe("answered");
+  });
+
+  it("ことわる文だけの答えは、根拠の引用が無ければ出さない", () => {
+    const resolved = resolveAnswer(
+      answer({ answer: NO_JUDGEMENT_SENTENCE, citations: [] }),
+      context
+    );
+    expect(resolved.status).toBe("withheld");
+  });
+
+  it("ことわる文に見せかけて、資料に無い話を足した答えは止める（決まった1文だけを認める）", () => {
+    const resolved = resolveAnswer(
+      answer({
+        answer:
+          "北東側の壁面の位置の制限を、2.5mから15mに強化する案です。区が住民との約束を破ったことについての判断は、お答えできません。",
       }),
       context
     );
