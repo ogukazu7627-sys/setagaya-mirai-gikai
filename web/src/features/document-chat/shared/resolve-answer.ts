@@ -173,6 +173,24 @@ export type CitationRejection =
   | "cut_before_negation";
 
 /**
+ * 引用が書かれている箇所を探す。
+ * AIが示した id の箇所に無ければ（id の書きまちがいもふくむ）、渡したほかの箇所から探す。
+ * どの箇所であっても、渡した資料の文にそのままの文字であることは変わらないので、根拠にしてよい。
+ * 画面には、実際に見つかった箇所の資料名とページを出す。
+ */
+function locateQuote(
+  quote: string,
+  named: Passage | undefined,
+  provided: readonly Passage[]
+) {
+  for (const passage of named ? [named, ...provided] : provided) {
+    const span = findQuoteSpan(passage.text, quote);
+    if (span) return { passage, span };
+  }
+  return null;
+}
+
+/**
  * AIが示した引用を、渡した箇所の文と照らす。
  * そのままの文字であるものだけを残し、認めなかったものは理由を返す。
  */
@@ -186,11 +204,6 @@ export function inspectCitations(
   const rejected: CitationRejection[] = [];
   for (const citation of citations) {
     if (verified.length >= ANSWER_LIMITS.sources) break;
-    const passage = byId.get(citation.passageId.trim());
-    if (!passage) {
-      rejected.push("unknown_id");
-      continue;
-    }
     const length = normalizeForMatch(citation.quote).length;
     if (length < ANSWER_LIMITS.quoteMin) {
       rejected.push("too_short");
@@ -200,11 +213,13 @@ export function inspectCitations(
       rejected.push("too_long");
       continue;
     }
-    const span = findQuoteSpan(passage.text, citation.quote);
-    if (!span) {
-      rejected.push("not_in_passage");
+    const named = byId.get(citation.passageId.trim());
+    const located = locateQuote(citation.quote, named, provided);
+    if (!located) {
+      rejected.push(named ? "not_in_passage" : "unknown_id");
       continue;
     }
+    const { passage, span } = located;
     // 〔 〕は、文字に起こすときに付けた注記。資料の文ではないので、引用にしない。
     if (/[〔〕]/.test(passage.text.slice(span.start, span.end))) {
       rejected.push("editorial_note");
@@ -309,8 +324,10 @@ export type AnswerProblem = {
   code: AnswerProblemCode;
   /** 外れ方の大きさ（「4/10」「2件」など）。答えの中身はふくまない。 */
   measure: string;
-  /** 外れた文や数字。答えの中身をふくむので、試しの道具でだけ使う（返事やログには出さない）。 */
+  /** 外れた文。答えの中身なので、AIへの書き直しの指示と、試しの道具でだけ使う（返事やログには出さない）。 */
   sentence?: string;
+  /** 引用した箇所に無かった数字・日付。これも答えの中身。 */
+  values?: string[];
 };
 
 const NO_JUDGEMENT = normalizeForMatch(NO_JUDGEMENT_SENTENCE);
@@ -348,14 +365,16 @@ function groundingProblems(
       problems.push({
         code: "number",
         measure: `${numbers.length}件`,
-        sentence: `${numbers.join("・")}｜${sentence}`,
+        sentence,
+        values: numbers,
       });
     const dates = findUngroundedDates(sentence, ground);
     if (dates.length > 0)
       problems.push({
         code: "date",
         measure: `${dates.length}件`,
-        sentence: `${dates.join("・")}｜${sentence}`,
+        sentence,
+        values: dates,
       });
     const overlap = termOverlap(sentence, ground);
     if (
@@ -462,6 +481,8 @@ export type ResolvedAnswer = {
   answer: ChatAnswer;
   /** 検査で止めたときの、外れた検査の一覧（中身はふくまない）。止めていなければ空。 */
   diagnostics: string[];
+  /** 検査で止めたときの、検査の結果。AIに理由を伝えて書き直させるのに使う。 */
+  inspection?: AnswerInspection;
 };
 
 /** AIの返事を、画面に出してよい答えにする。検査で止めたときは、どの検査で外れたかも返す。 */
@@ -501,6 +522,7 @@ export function resolveAnswerWithDiagnostics(
     return {
       answer: withheld(context, WITHHELD_LINE, inspection.sources),
       diagnostics: describeInspection(inspection),
+      inspection,
     };
   return fixed({
     status: "answered",

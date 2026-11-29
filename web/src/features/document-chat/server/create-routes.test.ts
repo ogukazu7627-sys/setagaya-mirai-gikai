@@ -288,6 +288,141 @@ describe("createDocumentChatRoutes", () => {
     warn.mockRestore();
   });
 
+  describe("検査に通らなかった答えの書き直し", () => {
+    const ungrounded: ModelAnswer = {
+      ...grounded,
+      answer: "高さは60mまで認められます。",
+    };
+
+    /** 1回めは検査に通らない答え、2回めは next を返すAI。 */
+    function setupRewrite(next: () => Promise<ModelAnswer>) {
+      let round = 0;
+      const calls: GenerateParams[] = [];
+      const setupResult = setup({
+        generateAnswer: async (params) => {
+          calls.push(params);
+          round += 1;
+          return round === 1 ? ungrounded : next();
+        },
+      });
+      return { ask: setupResult.ask, calls };
+    }
+
+    it("理由を伝えて1回だけ書き直させ、検査に通った答えを出す", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { ask, calls } = setupRewrite(async () => grounded);
+      const { data } = await ask(question);
+      const { answer, diagnostics } = data as AskResponse;
+      expect(answer.status).toBe("answered");
+      expect(answer.text).toBe(grounded.answer);
+      expect(calls).toHaveLength(2);
+      // 2回めには、前の答えと、通らなかった理由を渡している。探し直しはさせない。
+      expect(calls[1].system).toContain("書き直し（1回だけ）");
+      expect(calls[1].system).not.toContain("探し直し（1回だけできる）");
+      expect(calls[1].prompt).toContain(
+        "<previous_answer>高さは60mまで認められます。</previous_answer>"
+      );
+      expect(calls[1].prompt).toContain("引用した箇所に書かれていない");
+      expect(diagnostics?.at(-1)).toBe("rewrite ok");
+      expect(JSON.stringify(data)).not.toContain("60m");
+      warn.mockRestore();
+    });
+
+    it("書き直しも検査に通らなければ、最初の結果を見せる（聞くのは2回まで）", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { ask, calls } = setupRewrite(async () => ({
+        ...grounded,
+        answer: "高さは80mまで認められます。",
+      }));
+      const { data } = await ask(question);
+      const { answer, diagnostics } = data as AskResponse;
+      expect(calls).toHaveLength(2);
+      expect(answer.status).toBe("withheld");
+      expect(answer.related[0].passageId).toBe("d1-p2");
+      expect(diagnostics).toContain("rewrite");
+      expect(JSON.stringify(data)).not.toMatch(/60m|80m/);
+      warn.mockRestore();
+    });
+
+    it("書き直しで、答えられない・探し直したいと返されたら、最初の結果を見せる", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      for (const kind of ["not_found", "search", "no_opinion"] as const) {
+        const { ask, calls } = setupRewrite(async () => ({
+          kind,
+          answer: "",
+          citations: [],
+          searchQueries: kind === "search" ? ["高さ"] : [],
+        }));
+        const { data } = await ask(question);
+        const { answer } = data as AskResponse;
+        expect(calls).toHaveLength(2);
+        expect(answer.status).toBe("withheld");
+        expect(answer.related[0].passageId).toBe("d1-p2");
+      }
+      warn.mockRestore();
+    });
+
+    it("書き直しを作れなかったら、最初の結果を見せ、失敗の種類だけをログに残す", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { ask } = setupRewrite(async () => {
+        throw new TypeError(`失敗 ${question.question}`);
+      });
+      const { status, data } = await ask(question);
+      const { answer, diagnostics } = data as AskResponse;
+      expect(status).toBe(200);
+      expect(answer.status).toBe("withheld");
+      expect(answer.related[0].passageId).toBe("d1-p2");
+      expect(diagnostics?.at(-1)).toBe("rewrite failed");
+      expect(error).toHaveBeenCalledWith(
+        "Document chat rewrite failed",
+        "TypeError"
+      );
+      expect(JSON.stringify(error.mock.calls)).not.toContain(question.question);
+      warn.mockRestore();
+      error.mockRestore();
+    });
+
+    it("書き直しの途中で利用上限に達しても、最初の結果は見せる", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { ask } = setupRewrite(async () => {
+        throw new BudgetError();
+      });
+      const { status, data } = await ask(question);
+      expect(status).toBe(200);
+      expect((data as AskResponse).answer.status).toBe("withheld");
+      expect(error).not.toHaveBeenCalled();
+      warn.mockRestore();
+      error.mockRestore();
+    });
+
+    it("探し直したあとの答えが検査に通らなかったときも、探し直した箇所のまま書き直させる", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      let round = 0;
+      const calls: GenerateParams[] = [];
+      const { ask } = setup({
+        generateAnswer: async (params) => {
+          calls.push(params);
+          round += 1;
+          if (round === 1)
+            return {
+              kind: "search",
+              answer: "",
+              citations: [],
+              searchQueries: ["駐車台数"],
+            };
+          return round === 2 ? ungrounded : grounded;
+        },
+      });
+      const { data } = await ask(question);
+      expect(calls).toHaveLength(3);
+      expect(calls[2].provided).toEqual(calls[1].provided);
+      expect((data as AskResponse).answer.status).toBe("answered");
+      warn.mockRestore();
+    });
+  });
+
   it("答えを出したときは、検査の結果を付けない", async () => {
     const { ask } = setup();
     const { data } = await ask(question);

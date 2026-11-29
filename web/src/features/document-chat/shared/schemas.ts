@@ -77,7 +77,9 @@ export const chatAnswerSchema = z.object({
 export const askResponseSchema = z.object({
   answer: chatAnswerSchema,
   /**
-   * 検査で答えを止めたときの、外れた検査の一覧（「sentence_overlap 4/10」など）。
+   * AIの答えが検査に通らなかったときの、外れた検査の一覧（「sentence_overlap 4/10」など）。
+   * 書き直させたときは、そのあとに「rewrite ok」（書き直しが通った）か、
+   * 「rewrite」と書き直しで外れた検査、「rewrite failed」（書き直しを作れなかった）が続く。
    * 答えの中身はふくまない。画面には出さず、どの検査が効きすぎているかを確かめるのに使う。
    */
   diagnostics: z.array(z.string()).optional(),

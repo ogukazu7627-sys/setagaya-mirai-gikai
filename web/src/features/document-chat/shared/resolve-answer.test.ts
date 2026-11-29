@@ -93,10 +93,37 @@ describe("verifyCitations", () => {
     ]);
   });
 
-  it("渡していない箇所の引用は認めない", () => {
+  it("id を書きまちがえていても、引用が渡した箇所の文にそのままあれば、その箇所の引用として認める", () => {
+    const verified = verifyCitations(
+      [{ passageId: "d9-p1", quote: "壁面の位置の制限を2.5mから15mに強化" }],
+      context.provided
+    );
+    expect(verified.map((source) => [source.passageId, source.page])).toEqual([
+      ["d1-p30", 30],
+    ]);
+  });
+
+  it("id の箇所に無い引用でも、渡したほかの箇所にそのままあれば、見つかった箇所の引用として認める", () => {
+    const verified = verifyCitations(
+      [
+        {
+          passageId: "d1-p30",
+          quote: "住戸数は400戸程度、居住人口は1，000人程度",
+        },
+      ],
+      context.provided
+    );
+    expect(verified.map((source) => source.passageId)).toEqual(["d2-p2"]);
+  });
+
+  it("渡していない箇所にしか無い文は、id が何であっても認めない", () => {
+    const notProvided = "公園は敷地の南側に新しく設ける案です";
     expect(
       verifyCitations(
-        [{ passageId: "d9-p1", quote: "壁面の位置の制限を2.5mから15mに強化" }],
+        [
+          { passageId: "d9-p1", quote: notProvided },
+          { passageId: "d1-p30", quote: notProvided },
+        ],
         context.provided
       )
     ).toEqual([]);
@@ -213,8 +240,8 @@ describe("inspectCitations（引用を認めなかった理由）", () => {
   const rejected = (passageId: string, quote: string, passages = [wall, map]) =>
     inspectCitations([{ passageId, quote }], passages).rejected;
 
-  it("渡していない箇所の id", () => {
-    expect(rejected("zz-p1", "壁面の位置の制限を2.5mから15mに強化")).toEqual([
+  it("渡していない箇所の id で、引用も渡した箇所に無い", () => {
+    expect(rejected("zz-p1", "壁面を20m後退させることにした")).toEqual([
       "unknown_id",
     ]);
   });

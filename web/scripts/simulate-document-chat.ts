@@ -15,7 +15,9 @@
  *     <番号>.answer2.json があればそれを使う。
  *   DOCUMENT_CHAT_SIM_ONLY=09,11 を付けると、その番号の質問だけを通す。
  *
- * 検査で止めたときは、どの検査で外れたか（数字・言葉の重なり、など）も出す。
+ * AIの答えが検査に通らなかったときは、本番と同じく、理由を付けた書き直しの指示文が次の回として出る
+ * （--replay では <番号>.prompt2.txt か prompt3.txt。その返事を answer2.json / answer3.json に置く）。
+ * 書き直しも通らなかったときは、どの検査で外れたか（数字・言葉の重なり、など）を出す。
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -179,7 +181,7 @@ async function run(index: number, item: Case) {
     });
     for (const problem of problems)
       console.log(
-        `  ※外れた検査: ${problem.code} ${problem.measure} ${problem.sentence ?? ""}`
+        `  ※外れた検査: ${problem.code} ${problem.measure} ${problem.values?.join("・") ?? ""} ${problem.sentence ?? ""}`
       );
     if (rejectedCitations.length > 0)
       console.log(`  ※認めなかった引用: ${rejectedCitations.join(", ")}`);
