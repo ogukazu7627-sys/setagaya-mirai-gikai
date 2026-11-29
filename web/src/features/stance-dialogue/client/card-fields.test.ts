@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CARD_FIELD_ORDER, cardFieldLabels } from "./card-fields";
+import { CARD_FIELD_ORDER, cardFieldLabels, cardFieldWho } from "./card-fields";
 
 describe("cardFieldLabels", () => {
   it("歩み寄る案を作ったときは、折衷案の欄として見せる", () => {
@@ -18,5 +18,25 @@ describe("cardFieldLabels", () => {
       true,
       true,
     ]);
+  });
+});
+
+describe("cardFieldWho", () => {
+  it("出発点の欄には、自分の側の顔を添える", () => {
+    expect(cardFieldWho("startingPoint", "against")).toBe("against");
+    expect(cardFieldWho("startingPoint", "for")).toBe("for");
+  });
+
+  it("もっともだと思ったことの欄には、向こう側の顔を添える", () => {
+    expect(cardFieldWho("understood", "against")).toBe("for");
+    expect(cardFieldWho("understood", "for")).toBe("against");
+  });
+
+  it("折衷案の欄には、まとめ役の顔を添える", () => {
+    expect(cardFieldWho("proposal", "for")).toBe("bridge");
+  });
+
+  it("残る問いの欄には、顔を添えない", () => {
+    expect(cardFieldWho("openQuestion", "for")).toBeNull();
   });
 });

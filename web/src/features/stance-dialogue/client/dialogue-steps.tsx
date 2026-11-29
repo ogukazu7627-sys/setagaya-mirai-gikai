@@ -1,11 +1,12 @@
+import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const STEPS = ["話す", "相手の気持ちを言葉にする", "歩み寄りを探す"] as const;
+const STEPS = ["話す", "相手の気持ち", "歩み寄り"] as const;
 
 /** いま3つの歩みのどこにいるか。 */
 export function DialogueSteps({ current }: { current: 1 | 2 | 3 }) {
   return (
-    <ol className="flex items-center gap-2 text-xs" aria-label="対話の進み具合">
+    <ol className="grid grid-cols-3 gap-2" aria-label="対話の進み具合">
       {STEPS.map((label, index) => {
         const step = index + 1;
         const state =
@@ -14,31 +15,32 @@ export function DialogueSteps({ current }: { current: 1 | 2 | 3 }) {
           <li
             key={label}
             aria-current={state === "current" ? "step" : undefined}
-            className={cn(
-              "flex min-w-0 items-center gap-2",
-              state === "current" ? "flex-1" : "shrink-0"
-            )}
+            className="space-y-2"
           >
             <span
+              aria-hidden="true"
               className={cn(
-                "flex size-6 shrink-0 items-center justify-center rounded-full font-bold",
-                state === "current" && "bg-primary-strong text-white",
-                state === "done" && "bg-mirai-surface-muted text-mirai-text",
-                state === "todo" &&
-                  "border border-mirai-border text-mirai-text-muted"
+                "block h-2 rounded-full",
+                state === "todo" ? "bg-white" : "bg-primary-strong"
               )}
-            >
-              {step}
-            </span>
+            />
             <span
               className={cn(
-                "truncate",
+                "flex items-center gap-1 text-xs",
                 state === "current"
-                  ? "font-bold text-mirai-text"
-                  : "sr-only text-mirai-text-muted"
+                  ? "font-bold text-primary-strong"
+                  : "text-mirai-text-secondary"
               )}
             >
-              {label}
+              {state === "done" ? (
+                <>
+                  <Check aria-hidden="true" className="size-4 shrink-0" />
+                  <span className="sr-only">済み：</span>
+                </>
+              ) : (
+                <span>{step}.</span>
+              )}
+              <span>{label}</span>
             </span>
           </li>
         );

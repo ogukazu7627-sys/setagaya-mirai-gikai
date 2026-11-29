@@ -594,6 +594,7 @@ const REASONS: readonly StanceReason[] = [
 const SEEDS: readonly BridgeSeed[] = [
   {
     id: "seed-compare-heights",
+    icon: "compare",
     title: "高さのちがう案を並べて、見比べてから決める",
     detail:
       "80m・100m・120mなどの案を並べ、影・風・広場の広さと、事業として成り立つかを同じ表で比べる。高さの上限は、そのうえで決める。",
@@ -610,6 +611,7 @@ const SEEDS: readonly BridgeSeed[] = [
   },
   {
     id: "seed-disclose-first",
+    icon: "money",
     title: "決める前に、お金と暮らしへの影響の見通しを示す",
     detail:
       "事業費、将来の修繕の負担、学校や電車への影響について、分かっている範囲の見通しを、都市計画を決める前に示す。",
@@ -621,6 +623,7 @@ const SEEDS: readonly BridgeSeed[] = [
   },
   {
     id: "seed-shops-condition",
+    icon: "shop",
     title: "低層部に、いまの個人の店が続けられる条件をつける",
     detail:
       "家賃や区画の広さなど、いま駅前で店を営む人が戻れる条件を、設計に入る前に話し合って決める。",
@@ -632,6 +635,7 @@ const SEEDS: readonly BridgeSeed[] = [
   },
   {
     id: "seed-wind-shadow",
+    icon: "wind",
     title: "風と影への対策を、設計の条件として先に約束する",
     detail:
       "風を防ぐ植え込みや低層部の形など、風と影をやわらげる対策を、建物の設計に入る前の条件にする。",
@@ -643,6 +647,7 @@ const SEEDS: readonly BridgeSeed[] = [
   },
   {
     id: "seed-keep-talking",
+    icon: "talk",
     title: "決まったあとも、設計に住民の声を入れる場を続ける",
     detail:
       "建物の中身を決める設計の段階で、住民が意見を言える場を続ける。出た意見をどう反映したかも、見える形で示す。",
@@ -653,6 +658,7 @@ const SEEDS: readonly BridgeSeed[] = [
   },
   {
     id: "seed-lower",
+    icon: "lower",
     title: "高さを下げ、そのぶん建物の規模が変わることは受け入れる",
     detail:
       "たとえば10階建てくらいまで下げる。かわりに、容積率の割増しが使えなくなり、住まいの数や広場の取り方が変わることは受け入れる。",
@@ -670,14 +676,24 @@ export const CHITOSE_KARASUYAMA_TOPIC: DialogueTopic = {
   question: "千歳烏山駅前に、高さの上限140mの再開発ビルを建てる、いまの計画。",
   premise: [
     {
+      icon: "plan",
+      label: "高さの上限",
+      value: "140m",
       text: "駅前広場の南側に再開発ビルを建てる都市計画の案が出ています。高さの上限は140mで、店・事務所・住まいが入ります。住まいは約600戸と説明されています。",
       materialId: "plan-outline",
     },
     {
+      icon: "voices",
+      label: "届いた意見書",
+      value: "約1,230通",
       text: "2026年9月には、約1,230通の意見書が区に届きました。期待する声も、心配する声もあります。",
       materialId: "opinions-count",
     },
     {
+      icon: "schedule",
+      label: "いまの段階",
+      // 決定・告示されたら、下の文と statusNote と一緒に差し替える。
+      value: "決定前",
       text: "まだ決まっていません。区は、2027年1月18日の都市計画審議会に諮り、2月に決定・告示する予定だとしています。",
       materialId: "status",
     },

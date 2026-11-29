@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, RotateCcw, ShieldAlert } from "lucide-react";
+import { ArrowRight, Heart, RotateCcw, ShieldAlert } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
@@ -12,10 +12,19 @@ import { cn } from "@/lib/utils";
 import type { SessionPayload } from "../shared/api-types";
 import { progressStep } from "../shared/dialogue-state";
 import { oppositeSide, sideOfStance } from "../shared/side";
-import type { DialogueMessage, DialogueTopic } from "../shared/types";
+import type { DialogueMessage, DialogueTopic, Side } from "../shared/types";
+import { Buddy } from "./buddy";
 import { DialogueSteps } from "./dialogue-steps";
+import { ErrorNote, SOFT_SHADOW } from "./dialogue-ui";
 import { MaterialSources } from "./material-sources";
 import { SIDE_THEME } from "./side-theme";
+
+/** 3つの点を、少しずつずらして動かす。 */
+const TYPING_DELAYS = [
+  "[animation-delay:0ms]",
+  "[animation-delay:150ms]",
+  "[animation-delay:300ms]",
+] as const;
 
 function Paragraphs({ text }: { text: string }) {
   return (
@@ -32,42 +41,37 @@ function Paragraphs({ text }: { text: string }) {
 function CounterpartBubble({
   topic,
   message,
-  name,
-  theme,
+  side,
 }: {
   topic: DialogueTopic;
   message: DialogueMessage;
-  name: string;
-  theme: (typeof SIDE_THEME)[keyof typeof SIDE_THEME];
+  side: Side;
 }) {
   if (message.phase === "pause")
     return (
-      <div className="flex gap-2 rounded-2xl border border-mirai-border bg-mirai-surface-gray p-4 text-sm leading-7 text-mirai-text">
-        <ShieldAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />
+      <div className="flex animate-dialogue-pop gap-4 rounded-3xl bg-mirai-surface-gray p-4 text-sm leading-7 text-mirai-text">
+        <ShieldAlert
+          aria-hidden="true"
+          className="mt-1 size-6 shrink-0 text-mirai-text-secondary"
+        />
         <Paragraphs text={message.content} />
       </div>
     );
   return (
-    <div className="max-w-[88%] space-y-2">
-      <p
-        className={cn("flex items-center gap-2 text-xs font-bold", theme.text)}
-      >
-        <span
-          aria-hidden="true"
-          className={cn("size-2 rounded-full", theme.dot)}
-        />
-        {name}
-      </p>
-      <div
-        className={cn(
-          "rounded-2xl rounded-tl-none border-l-4 p-4 text-[15px] leading-7 text-mirai-text",
-          theme.border,
-          theme.bg
-        )}
-      >
-        <Paragraphs text={message.content} />
+    <div className="flex animate-dialogue-pop items-start gap-2">
+      <Buddy who={side} size={40} />
+      <div className="min-w-0 flex-1 space-y-2">
+        <div
+          className={cn(
+            "w-fit max-w-full rounded-3xl rounded-tl-lg p-4 text-[15px] leading-7 text-mirai-text",
+            SIDE_THEME[side].bg
+          )}
+        >
+          <span className="sr-only">相手：</span>
+          <Paragraphs text={message.content} />
+        </div>
+        <MaterialSources topic={topic} ids={message.sourceIds} />
       </div>
-      <MaterialSources topic={topic} ids={message.sourceIds} />
     </div>
   );
 }
@@ -76,11 +80,43 @@ function UserBubble({ text, pending }: { text: string; pending?: boolean }) {
   return (
     <div
       className={cn(
-        "ml-auto max-w-[88%] rounded-2xl rounded-tr-none bg-mirai-surface-grouped p-4 text-[15px] leading-7 text-mirai-text",
+        "ml-auto w-fit max-w-[80%] animate-dialogue-pop rounded-3xl rounded-tr-lg bg-dialogue-me-bg p-4 text-[15px] leading-7 text-mirai-text",
         pending && "opacity-60"
       )}
     >
+      <span className="sr-only">あなた：</span>
       <Paragraphs text={text} />
+    </div>
+  );
+}
+
+/** 相手が返事を考えているあいだの、3つの点。 */
+function Thinking({ side }: { side: Side }) {
+  const theme = SIDE_THEME[side];
+  return (
+    <div className="flex items-center gap-2">
+      <Buddy who={side} size={40} />
+      <div
+        className={cn(
+          "flex items-center gap-2 rounded-3xl rounded-tl-lg p-4",
+          theme.bg
+        )}
+      >
+        {TYPING_DELAYS.map((delay) => (
+          <span
+            key={delay}
+            aria-hidden="true"
+            className={cn(
+              "size-2 animate-dialogue-typing rounded-full",
+              theme.dot,
+              delay
+            )}
+          />
+        ))}
+        <span className="sr-only" aria-live="polite">
+          考えています…
+        </span>
+      </div>
     </div>
   );
 }
@@ -134,116 +170,132 @@ export function DialogueChat({
 
   return (
     <div
-      className="h-[calc(100dvh-var(--app-header-layout-offset))] bg-mirai-surface-light"
+      className="h-[calc(100dvh-var(--app-header-layout-offset))] bg-dialogue-sky"
       data-testid="stance-dialogue-chat"
     >
       <h1 className="sr-only">
         {topic.title}：{name}との対話
       </h1>
-      <div className="mx-auto flex h-full max-w-2xl flex-col bg-white min-[768px]:rounded-t-[32px]">
-        <div className="space-y-2 border-b border-mirai-border px-6 py-4">
-          <div className="flex items-center gap-2">
+      <div className="mx-auto flex h-full max-w-xl flex-col">
+        <div className="shrink-0 space-y-4 px-4 pb-4 pt-4">
+          <div className="flex items-center gap-4">
+            <Buddy
+              who={counterpartSide}
+              size={48}
+              className="ring-4 ring-white"
+            />
             <div className="min-w-0 flex-1">
-              <DialogueSteps current={progressStep(progress.stage)} />
+              <p className={cn("text-base font-bold leading-6", theme.text)}>
+                {name}
+              </p>
+              <p className="text-xs leading-6 text-mirai-text-secondary">
+                実在の人ではありません
+              </p>
             </div>
             <Button
               type="button"
               variant="ghost"
-              size="sm"
+              size="icon"
               disabled={busy}
               onClick={confirmRestart}
-              className="shrink-0 text-xs text-mirai-text-muted"
+              aria-label="やり直す"
+              title="やり直す"
+              className="size-10 shrink-0 bg-white text-mirai-text-secondary hover:bg-white hover:text-mirai-text-secondary"
             >
               <RotateCcw aria-hidden="true" className="size-4" />
-              やり直す
             </Button>
           </div>
-          <p className="text-xs leading-6 text-mirai-text-muted">
-            相手は、記録に残る声を預かるAIで、実在の人ではありません。個人が分かることは書かないでください。
-          </p>
+          <DialogueSteps current={progressStep(progress.stage)} />
         </div>
-        <Conversation className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y">
-          <ConversationContent className="flex flex-col gap-6 px-6 py-6">
-            {messages.map((message) =>
-              message.role === "user" ? (
-                <UserBubble key={message.id} text={message.content} />
-              ) : (
-                <CounterpartBubble
-                  key={message.id}
-                  topic={topic}
-                  message={message}
-                  name={name}
-                  theme={theme}
+        <div
+          className={cn(
+            "flex min-h-0 flex-1 flex-col rounded-t-[32px] bg-white",
+            SOFT_SHADOW
+          )}
+        >
+          <Conversation className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y">
+            <ConversationContent className="flex flex-col gap-6 px-4 py-6">
+              {messages.map((message) =>
+                message.role === "user" ? (
+                  <UserBubble key={message.id} text={message.content} />
+                ) : (
+                  <CounterpartBubble
+                    key={message.id}
+                    topic={topic}
+                    message={message}
+                    side={counterpartSide}
+                  />
+                )
+              )}
+              {pendingText && <UserBubble text={pendingText} pending />}
+              {busy && <Thinking side={counterpartSide} />}
+              <ErrorNote message={error} className="bg-mirai-surface-gray" />
+              {quickReplies.length > 0 && (
+                <ul
+                  className="flex flex-wrap justify-end gap-2"
+                  aria-label="答えの例"
+                >
+                  {quickReplies.map((reply) => (
+                    <li key={reply}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => submit(reply)}
+                        className="h-auto min-h-10 whitespace-normal bg-white px-4 py-2 text-left text-sm font-bold text-primary-strong ring-2 ring-dialogue-me-bg hover:bg-dialogue-me-bg hover:text-primary-strong"
+                      >
+                        {reply}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </ConversationContent>
+          </Conversation>
+          <div className="shrink-0 space-y-2 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
+            {progress.canAdvance && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={onAdvance}
+                className="h-10 w-full bg-dialogue-bridge-bg text-dialogue-bridge hover:bg-dialogue-bridge-bg hover:text-dialogue-bridge hover:opacity-80"
+              >
+                <Heart aria-hidden="true" className="size-4" />
+                相手の気持ちを言葉にする段階へ進む
+                <ArrowRight aria-hidden="true" className="size-4" />
+              </Button>
+            )}
+            {progress.stage === "bridge" ? (
+              <Button
+                type="button"
+                onClick={onContinue}
+                className="h-14 w-full text-base"
+              >
+                歩み寄れる点を探す
+                <ArrowRight aria-hidden="true" className="size-4" />
+              </Button>
+            ) : (
+              <>
+                <InterviewChatInput
+                  input={input}
+                  onInputChange={onInputChange}
+                  onSubmit={(message) => submit(message.text ?? input)}
+                  placeholder={
+                    progress.stage === "mirror"
+                      ? "向こう側の人が守りたいものは…"
+                      : "あなたの考えを聞かせてください"
+                  }
+                  isResponding={busy}
+                  showHint={false}
                 />
-              )
+                <p className="px-2 text-xs leading-6 text-mirai-text-muted">
+                  名前や住所など、個人が分かることは書かないでください。
+                </p>
+              </>
             )}
-            {pendingText && <UserBubble text={pendingText} pending />}
-            {busy && (
-              <p className="text-sm text-mirai-text-muted" aria-live="polite">
-                考えています…
-              </p>
-            )}
-            {error && (
-              <p role="alert" className="text-sm font-bold text-destructive">
-                {error}
-              </p>
-            )}
-            {quickReplies.length > 0 && (
-              <ul className="flex flex-wrap gap-2" aria-label="答えの例">
-                {quickReplies.map((reply) => (
-                  <li key={reply}>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => submit(reply)}
-                      className="h-auto min-h-10 whitespace-normal border-mirai-border px-4 py-2 text-left text-sm font-medium"
-                    >
-                      {reply}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </ConversationContent>
-        </Conversation>
-        <div className="shrink-0 space-y-2 bg-white px-6 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
-          {progress.stage === "bridge" ? (
-            <Button
-              type="button"
-              onClick={onContinue}
-              className="h-14 w-full text-base"
-            >
-              歩み寄れる点を探す
-              <ArrowRight aria-hidden="true" className="size-4" />
-            </Button>
-          ) : (
-            <InterviewChatInput
-              input={input}
-              onInputChange={onInputChange}
-              onSubmit={(message) => submit(message.text ?? input)}
-              placeholder={
-                progress.stage === "mirror"
-                  ? "向こう側の人が守りたいものは…"
-                  : "あなたの考えを聞かせてください"
-              }
-              isResponding={busy}
-              showHint={false}
-            />
-          )}
-          {progress.canAdvance && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={onAdvance}
-              className="w-full text-primary-strong"
-            >
-              相手の気持ちを言葉にする段階へ進む
-              <ArrowRight aria-hidden="true" className="size-4" />
-            </Button>
-          )}
+          </div>
         </div>
       </div>
     </div>

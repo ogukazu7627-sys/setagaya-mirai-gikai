@@ -11,8 +11,9 @@ const PREVIEW_ACTOR = {
 
 export default function StanceDialoguePreview() {
   return (
-    <>
-      <p className="mb-4 rounded-lg bg-mirai-surface-gray p-4 text-sm leading-7 text-mirai-text">
+    // 見本の枠の余白を打ち消して、本物のページと同じ幅で見られるようにする。
+    <div className="-m-4 md:-m-8">
+      <p className="bg-mirai-surface-gray px-4 py-2 text-xs leading-6 text-mirai-text-secondary">
         AIもデータベースも使わない見本です。相手の返事には、材料の要旨がそのまま出ます（AIの返事が使えなかったときと同じ動き）。開発サーバーを止めると、内容は消えます。
       </p>
       <StanceDialoguePage
@@ -20,6 +21,6 @@ export default function StanceDialoguePreview() {
         apiBasePath="/dev/api/stance-dialogue"
         actor={PREVIEW_ACTOR}
       />
-    </>
+    </div>
   );
 }
