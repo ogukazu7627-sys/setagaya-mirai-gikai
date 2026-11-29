@@ -90,11 +90,16 @@
   --color-mirai-surface-tag: #e8e8e8;
   --color-mirai-surface-warm: #eae6dd;
   --color-mirai-surface-gray: #f6f6f6;
+  /* 読みものの淡い空色の面（要点の箱・図の中の強調） */
+  --color-mirai-sky: var(--mirai-gradient-end);
+  --color-mirai-sky-soft: #f0f9ff;
 
   /* Border */
   --color-mirai-border: #d2d2d2;
   --color-mirai-border-light: #b1b1b1;
   --color-mirai-border-muted: #bebcbc;
+  /* 本文の中の、うすい区切り線（目次・図の枠・開閉する一覧） */
+  --color-mirai-border-soft: #e5e5ea;
 
   /* Stance semantic colors */
   --color-stance-for-bg: #ecfcf1;

@@ -1,7 +1,7 @@
 import "server-only";
 
-import { ArrowRight } from "lucide-react";
 import type { Route } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { routes } from "@/lib/routes";
 import {
@@ -9,7 +9,11 @@ import {
   COLUMNS_SECTION_NAME,
 } from "../../shared/constants";
 import type { Column } from "../../shared/types";
-import { formatColumnDate } from "../../shared/utils/format-column-date";
+import {
+  COLUMN_EYECATCH_SIZE,
+  getColumnImageSrc,
+} from "../../shared/utils/column-links";
+import { ColumnByline } from "./column-author";
 
 interface ColumnsPageProps {
   columns: readonly Column[];
@@ -17,12 +21,12 @@ interface ColumnsPageProps {
 
 export function ColumnsPage({ columns }: ColumnsPageProps) {
   return (
-    <div className="min-h-dvh bg-white">
-      <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-16 lg:px-8">
-        <p className="text-sm font-bold text-primary-strong">
+    <div className="min-h-dvh bg-white pb-24 text-mirai-text">
+      <div className="mx-auto max-w-[688px] px-6">
+        <p className="pt-10 text-sm font-bold text-primary-strong">
           世田谷区議会を、じっくり読む
         </p>
-        <h1 className="mt-4 text-4xl font-bold leading-[48px] text-mirai-text md:text-5xl md:leading-[64px]">
+        <h1 className="mt-2 text-[32px] leading-[48px] font-extrabold tracking-[0.02em]">
           {COLUMNS_SECTION_NAME}
         </h1>
         <p className="mt-4 text-base leading-8 text-mirai-text-secondary">
@@ -30,43 +34,42 @@ export function ColumnsPage({ columns }: ColumnsPageProps) {
         </p>
 
         {columns.length > 0 ? (
-          <ul className="mt-12 divide-y divide-mirai-border border-y border-mirai-border">
-            {columns.map((column) => (
+          <ul className="mt-10 grid gap-10">
+            {columns.map((column, index) => (
               <li key={column.slug}>
-                <Link
-                  href={routes.columnDetail(column.slug) as Route}
-                  className="group block py-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-accent focus-visible:ring-offset-4"
-                >
-                  <time
-                    dateTime={column.created}
-                    className="block text-sm leading-6 text-mirai-text-muted"
+                <article>
+                  <Link
+                    href={routes.columnDetail(column.slug) as Route}
+                    className="group block"
                   >
-                    {formatColumnDate(column.created)}
-                  </time>
-                  <span className="mt-2 block text-xl font-bold leading-8 text-mirai-text transition-colors [word-break:auto-phrase] group-hover:text-primary-strong md:text-2xl md:leading-10">
-                    {column.title}
-                  </span>
-                  <span className="mt-4 block text-base leading-8 text-mirai-text-secondary">
-                    {column.description}
-                  </span>
-                  <span className="mt-4 flex items-center justify-between gap-4">
-                    <span className="text-sm font-bold leading-6 text-mirai-text">
-                      {column.author}
-                    </span>
-                    <span className="inline-flex shrink-0 items-center gap-2 text-sm font-bold text-primary-strong">
-                      読む
-                      <ArrowRight
-                        aria-hidden="true"
-                        className="size-4 transition-transform group-hover:translate-x-0.5"
+                    {column.eyecatch ? (
+                      <Image
+                        src={getColumnImageSrc(
+                          column.slug,
+                          column.eyecatch.fileName
+                        )}
+                        alt=""
+                        width={COLUMN_EYECATCH_SIZE.width}
+                        height={COLUMN_EYECATCH_SIZE.height}
+                        sizes="(min-width: 700px) 640px, 100vw"
+                        priority={index === 0}
+                        className="aspect-[1200/630] w-full rounded-2xl bg-mirai-surface-gray object-cover"
                       />
-                    </span>
-                  </span>
-                </Link>
+                    ) : null}
+                    <h2 className="mt-4 text-[22px] leading-9 font-extrabold tracking-[0.02em] transition-colors [word-break:auto-phrase] group-hover:text-primary-strong md:text-2xl md:leading-10">
+                      {column.title}
+                    </h2>
+                    <p className="mt-2 text-[15px] leading-7 text-mirai-text-secondary">
+                      {column.description}
+                    </p>
+                  </Link>
+                  <ColumnByline column={column} className="mt-4" />
+                </article>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="mt-12 border-y border-mirai-border py-8 text-base leading-8 text-mirai-text-secondary">
+          <p className="mt-10 border-y border-mirai-border-soft py-8 text-base leading-8 text-mirai-text-secondary">
             まだ記事がありません。
           </p>
         )}

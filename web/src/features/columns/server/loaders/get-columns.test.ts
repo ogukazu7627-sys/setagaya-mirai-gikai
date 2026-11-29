@@ -2,7 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { findColumnAuthorProfile } from "../../shared/authors";
 import { parseColumnBillLink } from "../../shared/utils/column-bill-links";
+import { getColumnImageSrc } from "../../shared/utils/column-links";
 import {
   getColumnBySlug,
   getColumns,
@@ -10,6 +12,7 @@ import {
 } from "./get-columns";
 
 const CONTENT_DIRECTORY = path.resolve(__dirname, "../../content");
+const PUBLIC_DIRECTORY = path.resolve(__dirname, "../../../../../public");
 
 function columnSource(title: string, created: string): string {
   return `---\ntitle: ${title}\nauthor: 雄倉和輝（おぐら かずき）\ncreated: ${created}\nupdated: ${created}\n---\n\n本文です。`;
@@ -100,6 +103,30 @@ describe("リポジトリに置いた読みもの", () => {
     expect(column?.billIds.length).toBeGreaterThan(0);
   });
 
+  it("記事が使う画像と、作者のアイコンが置いてある", () => {
+    for (const column of columns) {
+      const fileNames = [
+        ...(column.eyecatch ? [column.eyecatch.fileName] : []),
+        ...column.blocks.flatMap((block) =>
+          block.type === "scenes" ? block.images.map((image) => image.src) : []
+        ),
+      ];
+      for (const fileName of fileNames) {
+        const imagePath = path.join(
+          PUBLIC_DIRECTORY,
+          getColumnImageSrc(column.slug, fileName)
+        );
+        expect(fs.existsSync(imagePath), imagePath).toBe(true);
+      }
+
+      const profile = findColumnAuthorProfile(column.author);
+      if (profile) {
+        const avatarPath = path.join(PUBLIC_DIRECTORY, profile.avatarSrc);
+        expect(fs.existsSync(avatarPath), avatarPath).toBe(true);
+      }
+    }
+  });
+
   it("どの記事も、更新した日が公開した日より前になっていない", () => {
     for (const column of columns) {
       expect(column.updated >= column.created, column.slug).toBe(true);
@@ -109,21 +136,30 @@ describe("リポジトリに置いた読みもの", () => {
   it("どの記事にも、作り手向けメモと説明の抜けがない", () => {
     expect(columns.length).toBeGreaterThan(0);
     for (const column of columns) {
-      expect(column.body).not.toContain("作り手向けメモ");
+      expect(JSON.stringify(column.blocks)).not.toContain("作り手向けメモ");
       expect(column.description.length).toBeGreaterThan(0);
       expect(column.description.length).toBeLessThanOrEqual(120);
     }
   });
 
-  it("サイト内の記事へのリンクは、すべて /bills/<ID> の形になっている", () => {
+  it("記事ファイルに書いたサイト内の記事を、ひとつ残らず公開の確認にかける", () => {
     for (const column of columns) {
+      const source = fs.readFileSync(
+        path.join(CONTENT_DIRECTORY, `${column.slug}.md`),
+        "utf-8"
+      );
       const siteLinks =
-        column.body.match(
-          /https:\/\/civictech-setagaya\.org\/bills[^\s)]*/gu
-        ) ?? [];
-      for (const link of siteLinks) {
-        expect(parseColumnBillLink(link), link).not.toBeNull();
-      }
+        source.match(/https:\/\/civictech-setagaya\.org\/bills[^\s)]*/gu) ?? [];
+      const writtenBillIds = new Set(
+        siteLinks.map((link) => {
+          const billLink = parseColumnBillLink(link);
+          // サイト内の記事へのリンクは、すべて /bills/<ID> の形で書く
+          expect(billLink, link).not.toBeNull();
+          return billLink?.billId;
+        })
+      );
+
+      expect(new Set(column.billIds)).toEqual(writtenBillIds);
     }
   });
 });
