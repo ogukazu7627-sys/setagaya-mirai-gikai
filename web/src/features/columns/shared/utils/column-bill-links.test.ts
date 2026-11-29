@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyColumnBillLinks,
   collectColumnBillIds,
+  isExternalPageUrl,
   parseColumnBillLink,
   parseColumnMarkdown,
 } from "./column-bill-links";
@@ -63,6 +64,50 @@ describe("parseColumnBillLink", () => {
     expect(
       parseColumnBillLink("https://www.city.setagaya.lg.jp/02008/3676.html")
     ).toBeNull();
+  });
+});
+
+describe("isExternalPageUrl", () => {
+  it("https で始まる、このサイトではないページを通す", () => {
+    expect(isExternalPageUrl("https://moshimo.civictech-setagaya.org/")).toBe(
+      true
+    );
+    expect(
+      isExternalPageUrl("https://www.city.setagaya.lg.jp/02008/3676.html")
+    ).toBe(true);
+  });
+
+  it("このサイトのページ・https でないもの・URL でないものは通さない", () => {
+    expect(isExternalPageUrl(`${SITE}/learn`)).toBe(false);
+    expect(isExternalPageUrl(`${SITE}/bills/${PUBLISHED_ID}`)).toBe(false);
+    expect(isExternalPageUrl("http://example.com/")).toBe(false);
+    expect(isExternalPageUrl("/bills")).toBe(false);
+    expect(isExternalPageUrl("https://")).toBe(false);
+    expect(isExternalPageUrl("javascript:alert(1)")).toBe(false);
+  });
+
+  it("このサイトの別の書き方（大文字・www・末尾のドット・ポートつき）は、外と見なさない", () => {
+    expect(isExternalPageUrl("https://CivicTech-Setagaya.org/learn")).toBe(
+      false
+    );
+    expect(
+      isExternalPageUrl(
+        `https://www.civictech-setagaya.org/bills/${PUBLISHED_ID}`
+      )
+    ).toBe(false);
+    expect(
+      isExternalPageUrl(`https://civictech-setagaya.org./bills/${PUBLISHED_ID}`)
+    ).toBe(false);
+    expect(isExternalPageUrl("https://civictech-setagaya.org:8443/")).toBe(
+      false
+    );
+  });
+
+  it("利用者名つきの URL は、行き先がどこでも通さない", () => {
+    expect(
+      isExternalPageUrl("https://civictech-setagaya.org@evil.example/")
+    ).toBe(false);
+    expect(isExternalPageUrl("https://name:pass@example.com/")).toBe(false);
   });
 });
 

@@ -6,6 +6,7 @@ import type { BlockOf, ColumnBlock, ColumnCard } from "../types";
 import {
   applyColumnBillLinks,
   collectColumnBillIds,
+  isExternalPageUrl,
   parseColumnBillLink,
   parseColumnMarkdown,
 } from "./column-bill-links";
@@ -50,14 +51,22 @@ function getTocLevel(node: Element): 2 | 3 | null {
   return node.tagName === "h3" ? 3 : null;
 }
 
-/** 公開されている記事へのカードだけを残し、リンクをサイト内リンクにする */
+/**
+ * カードを出し分ける。サイト内の記事へのカードは、公開されているものだけを残して
+ * リンクをサイト内リンクにする。
+ */
 function keepPublishedCards(
   cards: readonly ColumnCard[],
   publishedBillIds: ReadonlySet<string>
 ): ColumnCard[] {
   return cards.flatMap((card) => {
     const billLink = parseColumnBillLink(card.href);
-    if (!billLink || !publishedBillIds.has(billLink.billId)) {
+    if (!billLink) {
+      // サイトの外のページへのカードは、公開の確認をせずにそのまま出す。
+      // 記事でも外のページでもないリンクは、念のため出さない
+      return isExternalPageUrl(card.href) ? [card] : [];
+    }
+    if (!publishedBillIds.has(billLink.billId)) {
       return [];
     }
     return [
@@ -219,6 +228,7 @@ export function countColumnCharacters(blocks: readonly ColumnBlock[]): number {
           ...block.items.flatMap((item) => [item.lead, item.note]),
         ];
       case "scenes":
+      case "photo":
         return [block.caption];
       case "voice":
         return [block.quote, block.source, block.note];

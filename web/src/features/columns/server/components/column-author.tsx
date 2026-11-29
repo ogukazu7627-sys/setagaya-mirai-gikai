@@ -13,10 +13,13 @@ function ColumnAuthorAvatar({
   profile,
   size,
   className,
+  priority = false,
 }: {
   profile: ColumnAuthorProfile;
   size: number;
   className: string;
+  /** 最初の画面に入るときは true（遅れて読みこまない） */
+  priority?: boolean;
 }) {
   return (
     <Image
@@ -24,6 +27,7 @@ function ColumnAuthorAvatar({
       alt={`${profile.name}の写真`}
       width={size}
       height={size}
+      priority={priority}
       className={`flex-none rounded-full bg-mirai-surface-gray object-cover ${className}`}
     />
   );
@@ -53,9 +57,12 @@ function ColumnAuthorName({
 export function ColumnByline({
   column,
   className = "",
+  priority = false,
 }: {
   column: Pick<Column, "author" | "created" | "updated" | "readingMinutes">;
   className?: string;
+  /** 最初の画面に入る場所で使うときは true（アイコンを遅れて読みこまない） */
+  priority?: boolean;
 }) {
   const profile = findColumnAuthorProfile(column.author);
   const isUpdated = column.updated !== column.created;
@@ -63,7 +70,12 @@ export function ColumnByline({
   return (
     <div className={`flex items-center gap-3 ${className}`}>
       {profile ? (
-        <ColumnAuthorAvatar profile={profile} size={48} className="size-12" />
+        <ColumnAuthorAvatar
+          profile={profile}
+          size={48}
+          className="size-12"
+          priority={priority}
+        />
       ) : null}
       <div>
         <ColumnAuthorName

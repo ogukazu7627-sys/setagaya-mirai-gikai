@@ -12,7 +12,7 @@ const COLUMN_AUTHOR_PROFILES: readonly ColumnAuthorProfile[] = [
     name: "雄倉和輝",
     reading: "おぐら かずき",
     avatarSrc: "/images/columns/authors/ogura-kazuki.jpg",
-    bio: "世田谷区議会の動きをやさしい言葉で追えるサイト「みらい議会」をつくっています。東京大学教育学部卒業。一般社団法人次世代の学び創造機構 理事。",
+    bio: "世田谷区議会の動きをやさしい言葉で追えるサイト「みらい議会＠世田谷」をつくっています。東京大学教育学部卒業。一般社団法人次世代の学び創造機構 理事。",
   },
 ];
 

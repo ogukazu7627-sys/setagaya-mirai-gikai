@@ -22,6 +22,7 @@ import {
   ColumnCards,
   ColumnClosing,
   ColumnIndex,
+  ColumnPhoto,
   ColumnScenes,
   ColumnSummary,
   ColumnVoices,
@@ -50,6 +51,9 @@ const BODY_CLASS_NAME = [
   "[&>blockquote]:my-8 [&>blockquote]:rounded-lg [&>blockquote]:bg-mirai-surface-gray",
   "[&>blockquote]:p-6 [&>blockquote]:leading-8",
   "[&>hr]:my-12 [&>hr]:border-mirai-border-soft",
+  // 絵を2枚続けたときは間を詰め、絵のすぐ下に置いた記事カードは少し離す（見本どおり 16px）
+  "[&>[data-column-photo]+[data-column-photo]]:mt-4",
+  "[&>[data-column-photo]+[data-column-cards]>a:first-child]:mt-4",
 ].join(" ");
 
 const SHARE_LINK_CLASS_NAME =
@@ -118,6 +122,8 @@ function ColumnBlockView({
       );
     case "scenes":
       return <ColumnScenes block={block} slug={column.slug} />;
+    case "photo":
+      return <ColumnPhoto block={block} slug={column.slug} />;
     case "voices":
       return <ColumnVoices voices={block.voices} />;
     case "cards":
@@ -191,7 +197,7 @@ export function ColumnArticle({
           <h1 className="mt-2 text-[28px] leading-[44px] font-extrabold tracking-[0.02em] [word-break:auto-phrase] md:text-[32px] md:leading-[48px]">
             {column.title}
           </h1>
-          <ColumnByline column={column} className="mt-6" />
+          <ColumnByline column={column} className="mt-6" priority />
         </header>
 
         {document.summary ? <ColumnSummary block={document.summary} /> : null}

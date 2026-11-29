@@ -230,6 +230,65 @@ describe("buildColumnDocument（見出しの扱い）", () => {
   });
 });
 
+describe("buildColumnDocument（サイトの外へのカードと、横長の絵）", () => {
+  const EXTERNAL_URL = "https://moshimo.civictech-setagaya.org/";
+  const body = `## 計画の中身
+
+:::photo
+![模型の街](site-dawn.jpg)
+
+特設サイトの模型から。
+:::
+
+:::cards
+- [特設サイト](${EXTERNAL_URL})｜特設サイト｜模型の街で見られます
+- [下書きの記事](${SITE}/bills/${DRAFT_ID})｜委員会の報告｜案内
+:::`;
+
+  it("サイトの外へのカードは、公開の確認をせずにそのまま出す", () => {
+    const document = buildColumnDocument(
+      parseColumnBlocks(body),
+      new Set<string>()
+    );
+    const cards = document.blocks.find((block) => block.type === "cards");
+
+    expect(document.blocks.map((block) => block.type)).toEqual([
+      "markdown",
+      "photo",
+      "cards",
+    ]);
+    expect(cards?.cards.map((card) => card.href)).toEqual([EXTERNAL_URL]);
+  });
+
+  it("箇条書きが消えても、すぐ後ろにサイトの外へのカードか絵が続く見出しは残す", () => {
+    const heading = `## 関連するページ\n\n- [下書き](${SITE}/bills/${DRAFT_ID})\n\n`;
+
+    for (const following of [
+      `:::cards\n- [特設サイト](${EXTERNAL_URL})\n:::`,
+      ":::photo\n![模型の街](site-dawn.jpg)\n:::",
+    ]) {
+      expect(
+        buildColumnDocument(
+          parseColumnBlocks(heading + following),
+          new Set<string>()
+        ).toc
+      ).toEqual([{ id: "sec-1", text: "関連するページ", level: 2 }]);
+    }
+  });
+
+  it("サイトの外へのカードは、公開の確認にかける記事に数えない", () => {
+    expect(collectBlockBillIds(parseColumnBlocks(body))).toEqual([DRAFT_ID]);
+  });
+
+  it("絵の説明の文は、読む文字に数える", () => {
+    expect(
+      countColumnCharacters(
+        parseColumnBlocks(":::photo\n![絵](site-dawn.jpg)\n\n説明です\n:::")
+      )
+    ).toBe("説明です".length);
+  });
+});
+
 describe("collectBlockBillIds", () => {
   it("本文・カード・一覧から、出てきた順に重複なく集める", () => {
     expect(collectBlockBillIds(blocks)).toEqual([DRAFT_ID, PUBLISHED_ID]);

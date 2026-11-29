@@ -1,6 +1,6 @@
 import "server-only";
 
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, ExternalLink } from "lucide-react";
 import type { Route } from "next";
 import Image from "next/image";
 import Link from "next/link";
@@ -11,6 +11,36 @@ import { withUniqueKeys } from "../../shared/utils/with-unique-keys";
 
 /** 動画の場面（縦長の画像）の元の大きさ。表示は幅に合わせて縮む */
 const SCENE_IMAGE_SIZE = { width: 540, height: 960 } as const;
+
+/** 横長の絵（16:9）の元の大きさ。表示は幅に合わせて縮む */
+const PHOTO_IMAGE_SIZE = { width: 1280, height: 720 } as const;
+
+/** 横長の絵1枚と説明文。スマホでは左右いっぱい、パソコンでは本文の幅で角丸 */
+export function ColumnPhoto({
+  block,
+  slug,
+}: {
+  block: BlockOf<"photo">;
+  slug: string;
+}) {
+  return (
+    <figure data-column-photo className="-mx-6 mt-10 md:mx-0">
+      <Image
+        src={getColumnImageSrc(slug, block.image.src)}
+        alt={block.image.alt}
+        width={PHOTO_IMAGE_SIZE.width}
+        height={PHOTO_IMAGE_SIZE.height}
+        sizes="(min-width: 700px) 640px, 100vw"
+        className="aspect-video w-full bg-mirai-surface-gray object-cover md:rounded-xl"
+      />
+      {block.caption ? (
+        <figcaption className="px-6 pt-2 text-xs leading-5 text-mirai-text-muted md:px-0">
+          {block.caption}
+        </figcaption>
+      ) : null}
+    </figure>
+  );
+}
 
 export function ColumnScenes({
   block,
@@ -78,13 +108,14 @@ export function ColumnVoices({ voices }: { voices: readonly ColumnVoice[] }) {
   );
 }
 
+const CARD_CLASS_NAME =
+  "relative mt-2 block rounded-xl border border-mirai-border py-4 pr-14 pl-5 transition-colors hover:border-primary-accent hover:bg-mirai-sky-soft";
+const CARD_ICON_CLASS_NAME =
+  "absolute top-1/2 right-5 size-5 -translate-y-1/2 text-primary-accent";
+
 function ColumnCardLink({ card }: { card: ColumnCard }) {
-  return (
-    <Link
-      href={card.href as Route}
-      prefetch={false}
-      className="relative mt-2 block rounded-xl border border-mirai-border py-4 pr-14 pl-5 transition-colors hover:border-primary-accent hover:bg-mirai-sky-soft"
-    >
+  const content = (
+    <>
       {card.meta ? (
         <span className="block text-xs leading-5 font-bold text-primary-strong">
           {card.meta}
@@ -98,10 +129,33 @@ function ColumnCardLink({ card }: { card: ColumnCard }) {
           {card.teaser}
         </span>
       ) : null}
-      <ArrowRight
-        aria-hidden="true"
-        className="absolute top-1/2 right-5 size-5 -translate-y-1/2 text-primary-accent"
-      />
+    </>
+  );
+
+  // サイトの外のページは、本文の外部リンクと同じく別のタブで開く
+  if (!card.href.startsWith("/")) {
+    return (
+      <a
+        href={card.href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={CARD_CLASS_NAME}
+      >
+        {content}
+        <span className="sr-only">（別のタブで開きます）</span>
+        <ExternalLink aria-hidden="true" className={CARD_ICON_CLASS_NAME} />
+      </a>
+    );
+  }
+
+  return (
+    <Link
+      href={card.href as Route}
+      prefetch={false}
+      className={CARD_CLASS_NAME}
+    >
+      {content}
+      <ArrowRight aria-hidden="true" className={CARD_ICON_CLASS_NAME} />
     </Link>
   );
 }
@@ -116,7 +170,7 @@ function ColumnBlockLabel({ children }: { children: string }) {
 
 export function ColumnCards({ block }: { block: BlockOf<"cards"> }) {
   return (
-    <div>
+    <div data-column-cards>
       {block.label ? <ColumnBlockLabel>{block.label}</ColumnBlockLabel> : null}
       {withUniqueKeys(block.cards, (card) => card.href).map(
         ({ key, item: card }) => (
