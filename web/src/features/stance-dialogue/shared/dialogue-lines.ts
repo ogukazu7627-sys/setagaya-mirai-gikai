@@ -54,23 +54,22 @@ export const ADVANCE_ACKNOWLEDGEMENT = "ここまでの考えは、受け取り�
 export const HANDOFF_LINE =
   "私の役はここまでです。ここからは、どちらの側にも立たないまとめ役として、歩み寄れる点を一緒に探します。";
 
-export const FALLBACK_ACKNOWLEDGEMENT = "言いたいことは分かりました。";
-
 /** 役を降りる返事で、AIの受けが使えなかったとき。相手の気持ちを言葉にしてくれた直後なので、お礼にする。 */
 export const HANDOFF_FALLBACK_ACKNOWLEDGEMENT =
   "答えてくれて、ありがとうございます。";
-
-export const FALLBACK_QUESTION = "これについては、どう考えますか？";
 
 /** 安全の案内は、AIに書かせない。相談先をまちがえないよう、必ずこの文を出す。 */
 export const SAFETY_GUIDANCE =
   "いまの安全をいちばんに考えてください。救急が必要なら119、事件や事故なら110へ連絡してください。このサービスから連絡することはできません。";
 
+/** AIの返事が使えず、出せる材料も無いときの発言。 */
+export const FALLBACK_REPLY = "あなたの考えを、もう少し聞かせてください。";
+
 /**
- * AIの返事が使えなかったときに、材料の要旨をそのまま出す言い方。
+ * AIの返事が使えなかったときに、材料の要旨をそのまま出して、考えを尋ねる発言。
  * 要旨は「である」の形で書いてあるので、かぎ括弧に入れて地の文と分ける。
  */
-export function composeFallbackPoint(summary: string) {
+export function composeFallbackReply(summary: string) {
   const quoted = summary.replaceAll("「", "『").replaceAll("」", "』");
-  return `こちらからも、ひとつ出します。「${quoted}」`;
+  return `こちらからも、ひとつ出します。「${quoted}」これについては、どう考えますか？`;
 }

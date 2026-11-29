@@ -1,9 +1,8 @@
 import {
   ADVANCE_ACKNOWLEDGEMENT,
-  composeFallbackPoint,
+  composeFallbackReply,
   composeMirrorAsk,
-  FALLBACK_ACKNOWLEDGEMENT,
-  FALLBACK_QUESTION,
+  FALLBACK_REPLY,
   HANDOFF_FALLBACK_ACKNOWLEDGEMENT,
   HANDOFF_LINE,
   SAFETY_GUIDANCE,
@@ -14,6 +13,7 @@ import {
   keepAllowedSourceIds,
   materialsForSide,
   materialText,
+  restatesUserNumberAsRecord,
 } from "./grounding";
 import {
   type CardDraft,
@@ -58,6 +58,11 @@ function joinParagraphs(paragraphs: readonly string[]) {
   return paragraphs.filter(Boolean).join("\n\n");
 }
 
+/** AIが改行を入れてきても、ひと続きの発言として出す。 */
+function oneBreath(text: string | undefined) {
+  return (text ?? "").trim().replace(/\s*\n\s*/g, "");
+}
+
 /** 長さが決まりの中で、数字がすべて根拠の文にあれば、その文を使ってよい。 */
 function isUsable(text: string, limit: number, ground: readonly string[]) {
   return (
@@ -68,14 +73,29 @@ function isUsable(text: string, limit: number, ground: readonly string[]) {
 }
 
 /**
- * 何を根拠にしてよいかは、文の役目で分ける。
- * - 受け止めと問い: 利用者の発言を言い直すので、利用者の発言も根拠にしてよい。
- * - 声の紹介と答えの例: 記録として出すので、材料と入口の前提だけ。
- *   利用者が書いた数字を、区の説明のように言い直させないため。
+ * 数字の根拠にしてよい文。
+ * - record: 立場を選ぶ前に見せた事実、会話ですでに出した材料、今回示した材料。
+ * - withUser: それに加えて、利用者の発言。相手の発言は、利用者の言ったことに触れながら話すので、
+ *   利用者が出した数字を口にしてよい。ただし、記録にあることのようには言わせない（isSpeakable）。
  */
 function grounds(context: TurnContext, citedTexts: readonly string[]) {
-  const record = [...premiseTexts(context.topic), ...citedTexts];
+  const shown = findMaterials(context.topic, context.usedMaterialIds).map(
+    materialText
+  );
+  const record = [...premiseTexts(context.topic), ...shown, ...citedTexts];
   return { record, withUser: [...context.userTexts, ...record] };
+}
+
+/** 相手の発言として出してよいか。 */
+function isSpeakable(
+  text: string,
+  limit: number,
+  ground: { record: readonly string[]; withUser: readonly string[] }
+) {
+  return (
+    isUsable(text, limit, ground.withUser) &&
+    !restatesUserNumberAsRecord(text, ground.record)
+  );
 }
 
 /** AIが示した根拠のうち、使ってよい材料のIDと、その本文。 */
@@ -115,16 +135,17 @@ function resolveMirror(
   context: TurnContext,
   response: CounterpartTurn | undefined
 ): ResolvedTurn {
-  const acknowledgement = response?.acknowledgement.trim() ?? "";
-  const usable = isUsable(
-    acknowledgement,
-    COUNTERPART_LIMITS.acknowledgement,
-    grounds(context, []).withUser
+  const reply = oneBreath(response?.reply);
+  // ここでは新しい材料を出させないので、今回示した材料は根拠にしない。
+  const usable = isSpeakable(
+    reply,
+    COUNTERPART_LIMITS.reply,
+    grounds(context, [])
   );
   return {
     phase: "mirror",
     content: joinParagraphs([
-      usable ? acknowledgement : ADVANCE_ACKNOWLEDGEMENT,
+      usable ? reply : ADVANCE_ACKNOWLEDGEMENT,
       composeMirrorAsk(context.counterpartSide),
     ]),
     sourceIds: [],
@@ -138,30 +159,28 @@ function resolveHandoff(
   response: CounterpartTurn | undefined
 ): ResolvedTurn {
   const { sourceIds, citedTexts } = citedMaterials(context, response);
-  const acknowledgement = response?.acknowledgement.trim() ?? "";
-  const acknowledgementUsable = isUsable(
-    acknowledgement,
-    COUNTERPART_LIMITS.handoff,
-    grounds(context, citedTexts).withUser
+  const reply = oneBreath(response?.reply);
+  const replyUsable = isSpeakable(
+    reply,
+    COUNTERPART_LIMITS.reply,
+    grounds(context, citedTexts)
   );
-  // 利用者が守りたいものの言い直しは、利用者の発言にある数字しか使えない。
-  const recognition = response?.point.trim() ?? "";
+  // 利用者が守りたいものの言い直しは、利用者の発言と、前もって見せた事実にある数字しか使えない。
+  const recognition = oneBreath(response?.recognition);
   const recognitionUsable = isUsable(
     recognition,
-    COUNTERPART_LIMITS.handoff,
-    grounds(context, []).withUser
+    COUNTERPART_LIMITS.recognition,
+    [...context.userTexts, ...premiseTexts(context.topic)]
   );
   return {
     phase: "handoff",
     content: joinParagraphs([
-      acknowledgementUsable
-        ? acknowledgement
-        : HANDOFF_FALLBACK_ACKNOWLEDGEMENT,
+      replyUsable ? reply : HANDOFF_FALLBACK_ACKNOWLEDGEMENT,
       recognitionUsable ? recognition : "",
       HANDOFF_LINE,
     ]),
-    // 受け止めを決まった言葉に置きかえたときは、根拠の札も出さない。
-    sourceIds: acknowledgementUsable ? sourceIds : [],
+    // 発言を決まった言葉に置きかえたときは、根拠の札も出さない。
+    sourceIds: replyUsable ? sourceIds : [],
     quickReplies: [],
     storeUser: true,
   };
@@ -173,57 +192,38 @@ function resolveExchange(
 ): ResolvedTurn {
   const { sourceIds, citedTexts } = citedMaterials(context, response);
   const ground = grounds(context, citedTexts);
-  // 受けは、認める点が無ければ空でよい。空のときは決まった言葉を足さず、反論から始める。
-  // 決まった言葉にするのは、返事そのものが無いときと、受けが長すぎるか数字の裏づけが無いときだけ。
-  const acknowledgement = response?.acknowledgement.trim() ?? "";
-  const acknowledgementShown =
-    response && acknowledgement === ""
-      ? ""
-      : isUsable(
-            acknowledgement,
-            COUNTERPART_LIMITS.acknowledgement,
-            ground.withUser
-          )
-        ? acknowledgement
-        : FALLBACK_ACKNOWLEDGEMENT;
+  const reply = oneBreath(response?.reply);
 
-  // 主張は、根拠の材料が示されていて、数字がその材料にあるときだけ使う。
-  const point = response?.point.trim() ?? "";
-  const pointUsable =
-    sourceIds.length > 0 &&
-    isUsable(point, COUNTERPART_LIMITS.point, ground.record);
-  const fallback = pointUsable ? undefined : pickFallbackMaterial(context);
+  if (!isSpeakable(reply, COUNTERPART_LIMITS.reply, ground)) {
+    // 発言が使えないときは、材料の要旨をそのまま出して続ける。
+    const fallback = pickFallbackMaterial(context);
+    return {
+      phase: "exchange",
+      content: fallback
+        ? composeFallbackReply(fallback.summary)
+        : FALLBACK_REPLY,
+      sourceIds: fallback ? [fallback.id] : [],
+      quickReplies: [],
+      storeUser: true,
+    };
+  }
 
-  // 声を材料の要旨に置きかえたら、AIの問いは話がかみ合わなくなるので、問いも決まった言葉にする。
-  const question = response?.question.trim() ?? "";
-  const questionUsable =
-    pointUsable &&
-    isUsable(question, COUNTERPART_LIMITS.question, ground.withUser);
   // 答えの例は、押すと利用者の発言になる。材料にない数字が発言に混ざらないよう、ここで落とす。
-  const quickReplies = questionUsable
-    ? [
-        ...new Set(
-          (response?.quickReplies ?? [])
-            .map((reply) => reply.trim())
-            .filter((reply) =>
-              isUsable(reply, COUNTERPART_LIMITS.quickReply, ground.record)
-            )
-        ),
-      ].slice(0, COUNTERPART_LIMITS.quickReplies)
-    : [];
+  const quickReplies = [
+    ...new Set(
+      (response?.quickReplies ?? [])
+        .map((item) => item.trim())
+        .filter((item) =>
+          isUsable(item, COUNTERPART_LIMITS.quickReply, ground.record)
+        )
+    ),
+  ].slice(0, COUNTERPART_LIMITS.quickReplies);
 
   return {
     phase: "exchange",
-    content: joinParagraphs([
-      acknowledgementShown,
-      pointUsable
-        ? point
-        : fallback
-          ? composeFallbackPoint(fallback.summary)
-          : "",
-      questionUsable ? question : FALLBACK_QUESTION,
-    ]),
-    sourceIds: pointUsable ? sourceIds : fallback ? [fallback.id] : [],
+    content: reply,
+    // 新しい材料を出さない回は、根拠の札も出ない。
+    sourceIds,
     quickReplies,
     storeUser: true,
   };
@@ -231,7 +231,7 @@ function resolveExchange(
 
 /**
  * AIの返事を、画面に出す1つの発言に組み立てる。
- * 材料にない数字が混ざっていたり、長すぎたりする部分は、材料の要旨や決まった言葉に置きかえる。
+ * 材料にない数字が混ざっていたり、長すぎたりする発言は、材料の要旨や決まった言葉に置きかえる。
  * AIが返事を作れなかったとき（response が undefined）も、同じ置きかえで会話を続けられる。
  */
 export function resolveCounterpartTurn(

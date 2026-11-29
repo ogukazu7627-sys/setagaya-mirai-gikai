@@ -61,29 +61,29 @@ export const completeRequestSchema = z.object({
  * AIの出力の形。ここでは長さや個数を縛らない。
  * 縛ると、1字こえただけで返事全体が失敗になり、会話が止まるため。
  * 長すぎる部分は、組み立てるとき（resolve-turn.ts）に決まった言葉へ置きかえる。
+ *
+ * 発言は、受け・主張・問いのような枠に分けず、ひとまとまり（reply）で書かせる。
+ * 枠に分けると、毎回おなじ形の返事になって、人と話している感じが無くなるため。
  */
 export const counterpartTurnSchema = z.object({
   disposition: z.enum(["reply", "safety"]),
-  acknowledgement: z.string(),
-  point: z.string(),
+  /** 相手のAIの発言。話すとおりに、ひとまとまりで書く。 */
+  reply: z.string(),
+  /** 役を降りる返事でだけ使う。利用者が守りたいものの言い直し。ほかの返事では空。 */
+  recognition: z.string(),
   sourceIds: z.array(z.string()),
-  question: z.string(),
   quickReplies: z.array(z.string()),
 });
 export type CounterpartTurn = z.infer<typeof counterpartTurnSchema>;
 
 /**
  * 相手のAIの返事のうち、画面に出してよい長さと個数。
- * 討論らしく短く返すよう指示していて、プロンプトに書いた字数はこれよりずっと小さい。
+ * 短く返すよう指示していて、プロンプトに書いた字数はこれよりずっと小さい。
  * ここは、こえたら決まった言葉に置きかえる上限。
- * 役を降りる返事（handoff）は、相手の側の思いとの重なりと、利用者が守りたいものの言い直しを
- * 書くので、討論のやりとりより長くてよい。
  */
 export const COUNTERPART_LIMITS = {
-  acknowledgement: 120,
-  point: 200,
-  question: 100,
-  handoff: 200,
+  reply: 240,
+  recognition: 200,
   quickReply: 40,
   quickReplies: 3,
   sourceIds: 2,

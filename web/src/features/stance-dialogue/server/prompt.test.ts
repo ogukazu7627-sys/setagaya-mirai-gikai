@@ -62,16 +62,64 @@ describe("buildCounterpartPrompt", () => {
     expect(prompt).toContain("そこから推し量ったことを、事実として言いません");
   });
 
-  it("短く、前置きなしで、主張に正面から反論するよう指示する", () => {
+  it("人どうしの討論のように、毎回ちがう形で、短く話すよう指示する", () => {
     const prompt = buildCounterpartPrompt(base);
-    expect(prompt).toContain("1文は40字まで、1回の返事は3〜4文まで");
-    expect(prompt).toContain(
-      "前置き、あいさつ、お礼、ほめ言葉、言われたことのくり返しは書きません"
-    );
-    expect(prompt).toContain("利用者の直前の主張に正面から答えます");
+    expect(prompt).toContain("返事の形を、毎回変えます");
+    expect(prompt).toContain("同じ始め方・同じ運び・同じ終わり方にしません");
+    expect(prompt).toContain("材料は毎回は出しません");
+    expect(prompt).toContain("長くても3文、100字までです");
+    expect(prompt).toContain("あいさつ、お礼、ほめ言葉は書きません");
     // 反論するのは主張で、人ではない。
-    expect(prompt).toContain("ばかにしたり、決めつけたりしません");
-    expect(prompt).toContain("責めるような問いにはしません");
+    expect(prompt).toContain(
+      "ばかにしたり、決めつけたり、責めたてたりしません"
+    );
+  });
+
+  it("今回の返し方をこちらで決めて渡し、返事のたびに変える", () => {
+    const moves = [3, 2, 1].map((exchangeRepliesLeft) => {
+      const prompt = buildCounterpartPrompt({ ...base, exchangeRepliesLeft });
+      const line = prompt
+        .split("\n")
+        .find((text) => text.startsWith("今回の返し方: "));
+      expect(line, `残り${exchangeRepliesLeft}回`).toBeDefined();
+      return line;
+    });
+    expect(new Set(moves).size).toBe(3);
+    // 対話がちがえば、始まりの返し方もずれる。
+    expect(buildCounterpartPrompt({ ...base, replyMoveSeed: 1 })).not.toContain(
+      moves[0] as string
+    );
+  });
+
+  it("相手の気持ちを尋ねる前と、役を降りる返事には、返し方を渡さない", () => {
+    for (const phase of ["mirror", "handoff"] as const)
+      expect(buildCounterpartPrompt({ ...base, phase }), phase).not.toContain(
+        "今回の返し方: "
+      );
+  });
+
+  it("発言を、受け・主張・問いの枠に分けさせない", () => {
+    const prompt = buildCounterpartPrompt(base);
+    expect(prompt).toContain("のように形を決めず");
+    expect(prompt).toContain(
+      "新しい材料を出さない回（すでに出た話で言い返す、聞き返す、認める）は空配列にします"
+    );
+  });
+
+  it("利用者がすでに見ている事実を渡し、材料を示さずに口にしてよいと伝える", () => {
+    const prompt = buildCounterpartPrompt(base);
+    expect(prompt).toContain(
+      "## 利用者がすでに見ている事実（材料を示さずに口にしてよい）"
+    );
+    for (const item of topic.premise) expect(prompt).toContain(item.text);
+    expect(prompt).toContain(topic.status.text);
+  });
+
+  it("利用者が出した数字を、確かめられた事実のように認めさせない", () => {
+    const prompt = buildCounterpartPrompt(base);
+    expect(prompt).toContain(
+      "利用者が出した数字や出来事を、確かめられた事実のように認めません"
+    );
   });
 
   it("材料に出てくる人の事情を、自分のこととして話させない", () => {
@@ -105,7 +153,9 @@ describe("buildCounterpartPrompt", () => {
       usedMaterialIds: ["for-cap"],
     });
     expect(prompt).toContain("（for-slim）");
-    expect(prompt).toContain("## すでに出した材料（くり返さない）\nfor-cap");
+    expect(prompt).toContain(
+      "## すでに出した材料（同じ説明はくり返さない。言い返すときに触れるのは構わない）\nfor-cap"
+    );
   });
 
   it("役の側の気持ちを尋ねる前は、ひとことだけを書かせる", () => {

@@ -17,10 +17,9 @@ const routes = createStanceDialogueRoutes(CHITOSE_KARASUYAMA_TOPIC, {
   // 根拠のない返事を返して、材料の要旨に置きかわる動きをそのまま見せる。
   generateTurn: async () => ({
     disposition: "reply",
-    acknowledgement: "",
-    point: "",
+    reply: "",
+    recognition: "",
     sourceIds: [],
-    question: "",
     quickReplies: [],
   }),
   generateCard: async () => {

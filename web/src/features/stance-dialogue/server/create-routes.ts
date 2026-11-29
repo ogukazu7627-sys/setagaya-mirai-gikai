@@ -31,6 +31,7 @@ import {
   StanceDialogueStorageError,
   sortMessages,
 } from "../shared/records";
+import { replyMoveSeed } from "../shared/reply-moves";
 import {
   type ResolvedTurn,
   resolveCard,
@@ -242,6 +243,7 @@ export function createStanceDialogueRoutes(
             exchangeRepliesLeft: progress.exchangeRepliesLeft,
             usedMaterialIds: progress.usedMaterialIds,
             messages: params.conversation,
+            replyMoveSeed: replyMoveSeed(session.id),
           }),
           userId: params.userId,
           sessionId: session.id,
