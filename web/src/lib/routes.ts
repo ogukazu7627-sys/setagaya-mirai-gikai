@@ -86,6 +86,8 @@ export const routes = {
     `/committees/${committeeId}` as const,
   learn: () => "/learn" as const,
   learnLesson: (slug: string) => `/learn/${slug}` as const,
+  columns: () => "/columns" as const,
+  columnDetail: (slug: string) => `/columns/${slug}` as const,
 
   // ── パブリックコメント ────────────────────────────────
   publicComments: () => "/public-comment" as const,

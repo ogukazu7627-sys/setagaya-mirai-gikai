@@ -121,6 +121,13 @@ describe("routes", () => {
     }
   });
 
+  it("読みものの一覧と記事ページのURLを返す", () => {
+    expect(routes.columns()).toBe("/columns");
+    expect(routes.columnDetail("chitose-karasuyama-140m")).toBe(
+      "/columns/chitose-karasuyama-140m"
+    );
+  });
+
   it("予算事業詳細の戻り文脈を安全にURLエンコードする", () => {
     expect(
       routes.budgetProgramDetail("bpi_school", {
