@@ -6,8 +6,10 @@ import {
   CalendarClock,
   Check,
   ChevronDown,
+  Footprints,
+  House,
   type LucideIcon,
-  Mails,
+  Wind,
 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -36,13 +38,24 @@ import { MaterialSources } from "./material-sources";
 import { SIDE_THEME, UNSELECTED_CHOICE } from "./side-theme";
 
 const PREMISE_ICON: Record<PremiseIcon, LucideIcon> = {
-  plan: Building2,
-  voices: Mails,
-  schedule: CalendarClock,
+  height: Building2,
+  homes: House,
+  walk: Footprints,
+  wind: Wind,
 };
 
-/** 計画のあらまし。立場を選ぶ前に、何の話かをひと目で確かめられるようにする。 */
+/**
+ * 計画のあらまし。立場を選ぶ前に、話し合いの手がかりになる事実をひと目で確かめられるようにする。
+ * 並べる事実は、どちらの側にも寄せない（題材のデータ側で決めている）。
+ */
 function PremiseCard({ topic }: { topic: DialogueTopic }) {
+  // 同じ材料から2つの事実を出すことがあるので、出どころの札は重ねない。
+  const sourceIds = [
+    ...new Set([
+      ...topic.premise.map((item) => item.materialId),
+      topic.status.materialId,
+    ]),
+  ];
   return (
     <SoftCard className="space-y-4">
       <h2 className="text-lg font-bold text-mirai-text">まず、いまの状況</h2>
@@ -51,22 +64,36 @@ function PremiseCard({ topic }: { topic: DialogueTopic }) {
           const Icon = PREMISE_ICON[item.icon];
           return (
             <div
-              key={item.materialId}
-              className="flex items-center gap-4 rounded-3xl bg-dialogue-me-bg p-2 pr-4"
+              key={item.label}
+              className="flex items-center gap-2 rounded-3xl bg-dialogue-me-bg p-2 pr-4"
             >
-              <dt className="flex min-w-0 flex-1 items-center gap-4 text-sm text-mirai-text-secondary">
+              <dt className="flex min-w-0 flex-1 items-center gap-2 text-sm text-mirai-text-secondary">
                 <IconBadge className="size-10 bg-white text-primary-strong">
                   <Icon className="size-5" />
                 </IconBadge>
                 {item.label}
               </dt>
-              <dd className="text-lg font-bold text-mirai-text">
-                {item.value}
+              <dd className="shrink-0 text-right">
+                <span className="block text-lg font-bold text-mirai-text">
+                  {item.value}
+                </span>
+                {item.note && (
+                  <span className="block text-xs leading-5 text-mirai-text-secondary">
+                    {item.note}
+                  </span>
+                )}
               </dd>
             </div>
           );
         })}
       </dl>
+      <p className="flex gap-2 px-2 text-sm leading-6 text-mirai-text-secondary">
+        <CalendarClock
+          aria-hidden="true"
+          className="mt-1 size-4 shrink-0 text-primary-strong"
+        />
+        {topic.status.text}
+      </p>
       <details className="group/more rounded-3xl bg-mirai-surface-gray">
         <summary className="flex cursor-pointer list-none items-center gap-2 p-4 text-sm font-bold text-mirai-text [&::-webkit-details-marker]:hidden">
           <span className="flex-1">くわしく読む</span>
@@ -78,14 +105,10 @@ function PremiseCard({ topic }: { topic: DialogueTopic }) {
         <div className="space-y-4 px-4 pb-4">
           <ul className="space-y-2 text-sm leading-7 text-mirai-text">
             {topic.premise.map((item) => (
-              <li key={item.materialId}>{item.text}</li>
+              <li key={item.label}>{item.text}</li>
             ))}
           </ul>
-          <MaterialSources
-            topic={topic}
-            ids={topic.premise.map((item) => item.materialId)}
-            heading="出どころ"
-          />
+          <MaterialSources topic={topic} ids={sourceIds} heading="出どころ" />
           <p className="text-xs text-mirai-text-muted">{topic.statusNote}</p>
         </div>
       </details>
@@ -121,7 +144,7 @@ function CounterpartPreview({
             {topic.sides[side].counterpartName}です。
           </p>
           <p className="text-sm leading-7 text-mirai-text-secondary">
-            あなたと反対の側の声を紹介しますが、立場を変えるよう求めることはありません。
+            あなたとは逆の立場から、はっきり意見を言います。実在の人ではありません。
           </p>
         </div>
       </div>

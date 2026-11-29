@@ -4,6 +4,7 @@ import {
   composeMirrorAsk,
   FALLBACK_ACKNOWLEDGEMENT,
   FALLBACK_QUESTION,
+  HANDOFF_FALLBACK_ACKNOWLEDGEMENT,
   HANDOFF_LINE,
   SAFETY_GUIDANCE,
 } from "./dialogue-lines";
@@ -48,8 +49,9 @@ type TurnContext = {
   userTexts: readonly string[];
 };
 
+/** 立場を選ぶ前に見せた事実。相手のAIも、根拠の札なしで口にしてよい。 */
 function premiseTexts(topic: DialogueTopic) {
-  return topic.premise.map((item) => item.text);
+  return [...topic.premise.map((item) => item.text), topic.status.text];
 }
 
 function joinParagraphs(paragraphs: readonly string[]) {
@@ -139,20 +141,22 @@ function resolveHandoff(
   const acknowledgement = response?.acknowledgement.trim() ?? "";
   const acknowledgementUsable = isUsable(
     acknowledgement,
-    COUNTERPART_LIMITS.acknowledgement,
+    COUNTERPART_LIMITS.handoff,
     grounds(context, citedTexts).withUser
   );
   // 利用者が守りたいものの言い直しは、利用者の発言にある数字しか使えない。
   const recognition = response?.point.trim() ?? "";
   const recognitionUsable = isUsable(
     recognition,
-    COUNTERPART_LIMITS.acknowledgement,
+    COUNTERPART_LIMITS.handoff,
     grounds(context, []).withUser
   );
   return {
     phase: "handoff",
     content: joinParagraphs([
-      acknowledgementUsable ? acknowledgement : FALLBACK_ACKNOWLEDGEMENT,
+      acknowledgementUsable
+        ? acknowledgement
+        : HANDOFF_FALLBACK_ACKNOWLEDGEMENT,
       recognitionUsable ? recognition : "",
       HANDOFF_LINE,
     ]),
@@ -169,14 +173,21 @@ function resolveExchange(
 ): ResolvedTurn {
   const { sourceIds, citedTexts } = citedMaterials(context, response);
   const ground = grounds(context, citedTexts);
+  // 受けは、認める点が無ければ空でよい。空のときは決まった言葉を足さず、反論から始める。
+  // 決まった言葉にするのは、返事そのものが無いときと、受けが長すぎるか数字の裏づけが無いときだけ。
   const acknowledgement = response?.acknowledgement.trim() ?? "";
-  const acknowledgementUsable = isUsable(
-    acknowledgement,
-    COUNTERPART_LIMITS.acknowledgement,
-    ground.withUser
-  );
+  const acknowledgementShown =
+    response && acknowledgement === ""
+      ? ""
+      : isUsable(
+            acknowledgement,
+            COUNTERPART_LIMITS.acknowledgement,
+            ground.withUser
+          )
+        ? acknowledgement
+        : FALLBACK_ACKNOWLEDGEMENT;
 
-  // 声は、根拠の材料が示されていて、数字がその材料にあるときだけ使う。
+  // 主張は、根拠の材料が示されていて、数字がその材料にあるときだけ使う。
   const point = response?.point.trim() ?? "";
   const pointUsable =
     sourceIds.length > 0 &&
@@ -204,7 +215,7 @@ function resolveExchange(
   return {
     phase: "exchange",
     content: joinParagraphs([
-      acknowledgementUsable ? acknowledgement : FALLBACK_ACKNOWLEDGEMENT,
+      acknowledgementShown,
       pointUsable
         ? point
         : fallback

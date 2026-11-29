@@ -121,7 +121,7 @@ function Thinking({ side }: { side: Side }) {
   );
 }
 
-/** 向こう側の声を預かるAIとの対話。 */
+/** 逆の立場の役をするAIとの討論。 */
 export function DialogueChat({
   topic,
   session,
@@ -284,8 +284,8 @@ export function DialogueChat({
                   onSubmit={(message) => submit(message.text ?? input)}
                   placeholder={
                     progress.stage === "mirror"
-                      ? "向こう側の人が守りたいものは…"
-                      : "あなたの考えを聞かせてください"
+                      ? "相手が守りたいものは…"
+                      : "あなたの意見を書いてください"
                   }
                   isResponding={busy}
                   showHint={false}

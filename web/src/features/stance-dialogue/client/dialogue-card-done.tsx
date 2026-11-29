@@ -44,7 +44,7 @@ export function DialogueCardDone({
             保存しました
           </>
         }
-        title="向こう側と話した、あなたの1枚"
+        title="逆の立場のAIと話した、あなたの1枚"
       />
 
       <CardSheet title={topic.title}>

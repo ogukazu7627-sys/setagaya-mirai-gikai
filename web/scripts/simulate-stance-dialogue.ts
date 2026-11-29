@@ -193,7 +193,7 @@ async function run(name: string, script: Script) {
   console.log("\n【まとめ役のカード】");
   console.log(`  私の出発点: ${card.startingPoint}`);
   console.log(
-    `  向こう側の話で、もっともだと思ったこと: ${card.understood || "（空）"}`
+    `  相手の話で、もっともだと思ったこと: ${card.understood || "（空）"}`
   );
   console.log(`  ${proposalLabel}: ${card.proposal}`);
   console.log(`  まだ残る問い: ${card.openQuestion || "（空）"}`);

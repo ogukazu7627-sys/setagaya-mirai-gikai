@@ -140,7 +140,7 @@ describe("StanceDialoguePage", () => {
     renderPage();
     expect(
       await screen.findByRole("heading", {
-        name: /向こう側と、\s*話してみる。/,
+        name: /自分と違った意見の人と\s*話してみよう。/,
       })
     ).toBeInTheDocument();
     // 1ページめには、進み方も確認事項もまだ出さない。
@@ -152,7 +152,7 @@ describe("StanceDialoguePage", () => {
       screen.getByRole("heading", { name: "やることは、4つです。" })
     ).toHaveFocus();
     expect(screen.getByText("3ページのうち2ページめ")).toBeInTheDocument();
-    expect(screen.getByText("向こう側のAIと話す")).toBeInTheDocument();
+    expect(screen.getByText("逆の立場のAIと話す")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /次へ/ }));
     expect(
@@ -177,7 +177,9 @@ describe("StanceDialoguePage", () => {
     await user.click(await screen.findByRole("button", { name: /次へ/ }));
     await user.click(screen.getByRole("button", { name: /もどる/ }));
     expect(
-      screen.getByRole("heading", { name: /向こう側と、\s*話してみる。/ })
+      screen.getByRole("heading", {
+        name: /自分と違った意見の人と\s*話してみよう。/,
+      })
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /もどる/ })
@@ -206,9 +208,14 @@ describe("StanceDialoguePage", () => {
     expect(screen.getAllByRole("term").map((term) => term.textContent)).toEqual(
       topic.premise.map((item) => item.label)
     );
-    expect(
-      screen.getAllByRole("definition").map((value) => value.textContent)
-    ).toEqual(topic.premise.map((item) => item.value));
+    const values = screen.getAllByRole("definition");
+    expect(values).toHaveLength(topic.premise.length);
+    topic.premise.forEach((item, index) => {
+      expect(values[index]).toHaveTextContent(item.value);
+      if (item.note) expect(values[index]).toHaveTextContent(item.note);
+    });
+    // まだ決まっていないことは、開かなくても読める。
+    expect(screen.getByText(topic.status.text)).toBeVisible();
 
     // くわしい文は、押すと開いて読める。
     const detail = screen.getByText(topic.premise[0].text);
@@ -223,14 +230,14 @@ describe("StanceDialoguePage", () => {
     expect(screen.getByText(topic.balanceNote.text)).toBeVisible();
   });
 
-  it("反対を選ぶと、賛成側の声を預かるAIが相手になり、選んだ理由を受けて話しはじめる", async () => {
+  it("反対を選ぶと、賛成役のAIが相手になり、選んだ理由に切りこんで話しはじめる", async () => {
     const store = connect();
     const user = userEvent.setup();
     renderPage();
     await passIntro(user);
     await user.click(screen.getByRole("button", { name: "反対" }));
     expect(
-      screen.getByText(/このあとの相手は、\s*賛成側の声を預かるAIです。/)
+      screen.getByText(/このあとの相手は、\s*賛成役のAIです。/)
     ).toBeInTheDocument();
     // 賛成の理由は、反対を選んだ人には出さない。
     expect(
@@ -243,9 +250,7 @@ describe("StanceDialoguePage", () => {
       screen.getByRole("button", { name: /この立場で話しはじめる/ })
     );
 
-    expect(
-      await screen.findByText(/賛成する人たちの声を預かっているAIです/)
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/私は賛成です。/)).toBeInTheDocument();
     expect(actor.ensure).toHaveBeenCalledTimes(1);
     expect(store.sessions[0]).toMatchObject({
       stance: "against",
@@ -312,7 +317,7 @@ describe("StanceDialoguePage", () => {
       })
     );
     expect(
-      await screen.findByText(/賛成する人たちがいちばん守りたいもの/)
+      await screen.findByText(/私たち賛成する側がいちばん守りたいもの/)
     ).toBeInTheDocument();
     expect(currentStep()).toHaveTextContent("相手の気持ち");
     await say(user, "駅前で暮らしを続けることだと思います");
@@ -348,7 +353,7 @@ describe("StanceDialoguePage", () => {
         name: /相手の気持ちを言葉にする段階へ進む/,
       })
     );
-    await screen.findByText(/賛成する人たちがいちばん守りたいもの/);
+    await screen.findByText(/私たち賛成する側がいちばん守りたいもの/);
     await say(user, "駅前で暮らしを続けることだと思います");
     await user.click(
       await screen.findByRole("button", { name: /歩み寄れる点を探す/ })
@@ -383,7 +388,7 @@ describe("StanceDialoguePage", () => {
     await user.click(build);
 
     const understood = await screen.findByLabelText(
-      "向こう側の話で、もっともだと思ったこと"
+      "相手の話で、もっともだと思ったこと"
     );
     expect(screen.getByLabelText("私の折衷案")).toHaveValue(
       "高さのちがう案を見比べてから決めるなら、歩み寄れます。"
@@ -427,7 +432,7 @@ describe("StanceDialoguePage", () => {
         name: /相手の気持ちを言葉にする段階へ進む/,
       })
     );
-    await screen.findByText(/賛成する人たちがいちばん守りたいもの/);
+    await screen.findByText(/私たち賛成する側がいちばん守りたいもの/);
     await say(user, "正直、分かりません");
     await user.click(
       await screen.findByRole("button", { name: /歩み寄れる点を探す/ })
@@ -515,7 +520,7 @@ describe("StanceDialoguePage", () => {
     // いまの文面を読まないまま、新しい対話を始められないようにする。
     expect(
       await screen.findByRole("heading", {
-        name: /向こう側と、\s*話してみる。/,
+        name: /自分と違った意見の人と\s*話してみよう。/,
       })
     ).toBeInTheDocument();
     expect(
@@ -602,6 +607,6 @@ describe("StanceDialoguePage", () => {
     renderPage(true);
 
     expect(await screen.findByText("前回のつづきです")).toBeInTheDocument();
-    expect(screen.getByText("反対側の声を預かるAI")).toBeInTheDocument();
+    expect(screen.getByText("反対役のAI")).toBeInTheDocument();
   });
 });

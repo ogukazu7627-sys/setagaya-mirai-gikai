@@ -34,7 +34,7 @@ describe("deriveProgress", () => {
     expect(deriveProgress(exchanged(2)).canAdvance).toBe(true);
   });
 
-  it("相手のAIが向こう側の気持ちを尋ねたら、言葉にする段階になる", () => {
+  it("相手のAIが相手の側の気持ちを尋ねたら、言葉にする段階になる", () => {
     const messages = [
       ...exchanged(2),
       message(3, "user", "exchange"),
@@ -139,7 +139,7 @@ describe("nextCounterpartPhase", () => {
     ).toBe("exchange");
   });
 
-  it("声を出せる回数を使い切ったら、向こう側の気持ちを尋ねる", () => {
+  it("声を出せる回数を使い切ったら、相手の側の気持ちを尋ねる", () => {
     expect(
       nextCounterpartPhase(
         deriveProgress(exchanged(MAX_EXCHANGE_REPLIES)),
@@ -148,13 +148,13 @@ describe("nextCounterpartPhase", () => {
     ).toBe("mirror");
   });
 
-  it("利用者が自分から進んだときも、向こう側の気持ちを尋ねる", () => {
+  it("利用者が自分から進んだときも、相手の側の気持ちを尋ねる", () => {
     expect(nextCounterpartPhase(deriveProgress(exchanged(2)), "advance")).toBe(
       "mirror"
     );
   });
 
-  it("向こう側の気持ちへの答えには、役を降りる返事を返す", () => {
+  it("相手の側の気持ちへの答えには、役を降りる返事を返す", () => {
     const messages = [...exchanged(2), message(3, "counterpart", "mirror")];
     expect(nextCounterpartPhase(deriveProgress(messages), "answer")).toBe(
       "handoff"

@@ -123,9 +123,7 @@ describe("対話を始める", () => {
       phase: "listen",
       turnIndex: 0,
     });
-    expect(data.session.messages[0].content).toContain(
-      "賛成する人たちの声を預かっているAI"
-    );
+    expect(data.session.messages[0].content).toContain("私は賛成です。");
     expect(data.session.progress).toMatchObject({
       stage: "exchange",
       nextTurnIndex: 1,
@@ -237,7 +235,7 @@ describe("会話の1往復", () => {
     expect(calls.turn[0]).toContain("答え1");
   });
 
-  it("決まった回数のあと、向こう側の気持ちを尋ね、答えたら役を降りる", async () => {
+  it("決まった回数のあと、役の側の気持ちを尋ね、答えたら役を降りる", async () => {
     const { start, turn } = setup();
     const { data } = await start();
     const sessionId = data.session.sessionId;
@@ -248,7 +246,7 @@ describe("会話の1往復", () => {
     result = await turn(sessionId, MAX_EXCHANGE_REPLIES + 1);
     expect(result.data.progress.stage).toBe("mirror");
     expect(result.data.messages.at(-1).content).toContain(
-      "賛成する人たちがいちばん守りたいもの"
+      "私たち賛成する側がいちばん守りたいもの"
     );
     result = await turn(sessionId, MAX_EXCHANGE_REPLIES + 2);
     expect(result.data.progress.stage).toBe("bridge");
@@ -340,7 +338,7 @@ describe("会話の1往復", () => {
       sourceIds: ["for-cap"],
     });
     expect(result.data.messages.at(-1).content).toContain(
-      "こちらの側の記録から、要旨を1つ紹介します。"
+      "こちらからも、ひとつ出します。"
     );
     expect(store.messages.get(data.session.sessionId)).toHaveLength(3);
     logged.mockRestore();

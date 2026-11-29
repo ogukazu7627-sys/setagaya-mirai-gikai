@@ -7,43 +7,43 @@ import {
 } from "./dialogue-lines";
 
 describe("composeOpening", () => {
-  it("反対を選んだ人には、賛成する人たちの声を預かるAIとして名乗る", () => {
+  it("反対を選んだ人には、賛成の役として、主張を言い切ってから理由に切りこむ", () => {
     const opening = composeOpening({
       topic,
       stance: "against",
       reasonIds: ["against-reason-sky"],
     });
-    expect(opening).toContain("この計画に賛成する人たちの声を預かっているAI");
-    expect(opening).toContain("実在のだれかではありません");
-    expect(opening).toContain(
-      "あなたは「反対」を選び、理由に「空や街並みが変わってしまう」を挙げてくれました。"
+    expect(opening).toBe(
+      [
+        `私は賛成です。${topic.sides.for.openingClaim}`,
+        "あなたは「反対」で、理由は「空や街並みが変わってしまう」ですね。なぜ、そこがいちばん大事なのですか？",
+      ].join("\n\n")
     );
-    expect(opening).toContain("言い負かすつもりはありません");
   });
 
-  it("賛成寄りを選んだ人には、反対する人たちの声を預かるAIとして名乗る", () => {
+  it("賛成寄りを選んだ人には、反対の役として話しはじめる", () => {
     const opening = composeOpening({
       topic,
       stance: "lean_for",
       reasonIds: [],
     });
-    expect(opening).toContain("この計画に反対する人たちの声を預かっているAI");
     expect(opening).toContain(
-      "あなたは「どちらかといえば賛成」を選んでくれました。"
+      `私は反対です。${topic.sides.against.openingClaim}`
     );
-    expect(opening).toContain("そう考えるいちばんの理由を教えてください。");
+    expect(opening).toContain(
+      "あなたは「どちらかといえば賛成」ですね。いちばんの理由は何ですか？"
+    );
   });
 
-  it("理由を2つ選んだときは、両方を並べて、大事なほうを尋ねる", () => {
+  it("理由を2つ選んだときは、両方を並べて、より譲れないほうを尋ねる", () => {
     const opening = composeOpening({
       topic,
       stance: "for",
       reasonIds: ["for-reason-walk", "for-reason-vitality"],
     });
     expect(opening).toContain(
-      "「歩道や広場が広くなる」と「街がにぎわい、衰えにくくなる」"
+      "理由は「歩道や広場が広くなる」と「街がにぎわい、衰えにくくなる」ですね。より譲れないのは、どちらですか？"
     );
-    expect(opening).toContain("なかでも大事だと思うことについて、");
   });
 
   it("実在しない理由のIDは無視する", () => {
@@ -52,17 +52,36 @@ describe("composeOpening", () => {
       stance: "for",
       reasonIds: ["no-such-reason"],
     });
-    expect(opening).toContain("あなたは「賛成」を選んでくれました。");
+    expect(opening).toContain("あなたは「賛成」ですね。");
+  });
+
+  it("前置きや名乗りを入れず、理由を2つ選んだどの組み合わせでも短く話しはじめる", () => {
+    const longest = (["for", "against"] as const).flatMap((stance) => {
+      const ids = topic.reasons
+        .filter((reason) => reason.side === stance)
+        .map((reason) => reason.id);
+      return ids.flatMap((first) =>
+        ids
+          .filter((second) => second !== first)
+          .map((second) =>
+            composeOpening({ topic, stance, reasonIds: [first, second] })
+          )
+      );
+    });
+    for (const opening of longest) {
+      expect(opening).not.toContain("こんにちは");
+      expect(opening.length, opening).toBeLessThanOrEqual(140);
+    }
   });
 });
 
 describe("composeMirrorAsk", () => {
-  it("相手の側が守りたいものを、利用者の言葉で尋ねる", () => {
+  it("役の側が守りたいものを、利用者の言葉で尋ねる", () => {
     expect(composeMirrorAsk("for")).toContain(
-      "この計画に賛成する人たちがいちばん守りたいもの"
+      "私たち賛成する側がいちばん守りたいもの"
     );
     expect(composeMirrorAsk("against")).toContain(
-      "この計画に反対する人たちがいちばん守りたいもの"
+      "私たち反対する側がいちばん守りたいもの"
     );
   });
 });
@@ -70,7 +89,7 @@ describe("composeMirrorAsk", () => {
 describe("composeFallbackPoint", () => {
   it("要旨をかぎ括弧に入れ、中のかぎ括弧は二重かぎ括弧に直す", () => {
     expect(composeFallbackPoint("140mは「上限」だ、と区は説明している。")).toBe(
-      "こちらの側の記録から、要旨を1つ紹介します。「140mは『上限』だ、と区は説明している。」"
+      "こちらからも、ひとつ出します。「140mは『上限』だ、と区は説明している。」"
     );
   });
 });

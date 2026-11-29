@@ -97,7 +97,7 @@ async function generateStructured<T>(
   }
 }
 
-/** 相手のAI（利用者と反対の側の声を預かる役）の、1回の返事。 */
+/** 相手のAI（利用者と逆の立場の役）の、1回の返事。 */
 export function generateCounterpartTurn(params: GenerateParams) {
   return generateStructured({
     ...params,

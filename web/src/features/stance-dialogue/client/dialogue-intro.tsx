@@ -55,8 +55,8 @@ const FLOW: readonly { title: string; body: string; mark: ReactNode }[] = [
     ),
   },
   {
-    title: "向こう側のAIと話す",
-    body: "あなたと反対の側の声を預かるAIが相手です。",
+    title: "逆の立場のAIと話す",
+    body: "賛成を選べば反対役、反対を選べば賛成役のAIが、意見をぶつけてきます。",
     mark: (
       <span className="flex w-12 shrink-0 items-center">
         <Buddy who="for" size={32} />
@@ -66,7 +66,7 @@ const FLOW: readonly { title: string; body: string; mark: ReactNode }[] = [
   },
   {
     title: "相手の気持ちを言葉にする",
-    body: "向こう側が守りたいものを、あなたの言葉で書きます。",
+    body: "相手が守りたいものを、あなたの言葉で書きます。",
     mark: (
       <IconBadge className="bg-dialogue-me-bg text-primary-strong">
         <Heart className="size-6" />
@@ -134,17 +134,17 @@ function AboutPage({
         <h1
           ref={headingRef}
           tabIndex={-1}
-          className="text-3xl font-bold leading-snug text-mirai-text outline-none"
+          className={cn(PAGE_HEADING, "outline-none")}
         >
-          向こう側と、
+          自分と違った意見の人と
           <br />
-          話してみる。
+          話してみよう。
         </h1>
         <p className="text-sm font-bold text-mirai-text-secondary">
           {topic.title}
         </p>
         <p className="text-base leading-7 text-mirai-text">
-          賛成か反対かを選ぶと、あえて反対の側の声を預かるAIが相手になります。相手が何を大事にしているかを知り、歩み寄れる点を探す対話です。
+          賛成か反対かを選ぶと、あえて逆の立場のAIが討論の相手になります。相手が何を大事にしているかを知り、歩み寄れる点を探します。
         </p>
         <ul className="flex flex-wrap gap-2">
           <li>
@@ -208,7 +208,7 @@ function FlowPage({ headingRef }: { headingRef: HeadingRef }) {
         ))}
       </ol>
       <p className="rounded-3xl bg-mirai-surface p-4 text-sm leading-7 text-mirai-text">
-        言い負かすための対話ではありません。立場を変えるよう求めることもありません。
+        勝ち負けを決める場ではありません。相手の考えを知り、歩み寄れる点を探すための討論です。
       </p>
     </SoftCard>
   );

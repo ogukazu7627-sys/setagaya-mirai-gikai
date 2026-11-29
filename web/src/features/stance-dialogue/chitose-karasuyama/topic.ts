@@ -676,28 +676,42 @@ export const CHITOSE_KARASUYAMA_TOPIC: DialogueTopic = {
   question: "千歳烏山駅前に、高さの上限140mの再開発ビルを建てる、いまの計画。",
   premise: [
     {
-      icon: "plan",
+      icon: "height",
       label: "高さの上限",
       value: "140m",
-      text: "駅前広場の南側に再開発ビルを建てる都市計画の案が出ています。高さの上限は140mで、店・事務所・住まいが入ります。住まいは約600戸と説明されています。",
+      text: "駅前広場の南側に、店・事務所・住まいの入る再開発ビルを建てる計画です。高さの上限は140mです。",
       materialId: "plan-outline",
     },
     {
-      icon: "voices",
-      label: "届いた意見書",
-      value: "約1,230通",
-      text: "2026年9月には、約1,230通の意見書が区に届きました。期待する声も、心配する声もあります。",
-      materialId: "opinions-count",
+      icon: "homes",
+      label: "住まいの数",
+      value: "約600戸",
+      note: "区の説明",
+      text: "住まいは約600戸と区は説明しています。まだ決まった数ではありません。",
+      materialId: "plan-outline",
     },
     {
-      icon: "schedule",
-      label: "いまの段階",
-      // 決定・告示されたら、下の文と statusNote と一緒に差し替える。
-      value: "決定前",
-      text: "まだ決まっていません。区は、2027年1月18日の都市計画審議会に諮り、2月に決定・告示する予定だとしています。",
-      materialId: "status",
+      icon: "walk",
+      label: "歩ける幅",
+      value: "3.5m→5.5m",
+      note: "区が説明する計画",
+      text: "駅前通りの歩道は、いま3.5mです。建物の側に2mの空地を足して、合わせて5.5mにする計画だと、区は説明しています。",
+      materialId: "for-sidewalk",
+    },
+    {
+      icon: "wind",
+      label: "風の予測",
+      value: "秒速0.5m→1.9m",
+      note: "対策すると1.7m",
+      text: "駅前通りのある地点の、年平均にあたる風速は、建設前の秒速0.5mから、建設後は1.9mになる予測です。高さ8mの植え込みで対策すると1.7mになり、低い建物と中くらいの建物が並ぶ街に相当する風の環境になる、と計画する側は予測しています。",
+      materialId: "wind-forecast",
     },
   ],
+  // 決定・告示されたら、statusNote と一緒に差し替える。
+  status: {
+    text: "まだ決まっていません。区は、2027年2月に決定・告示する予定だとしています。",
+    materialId: "status",
+  },
   statusNote: "2026年11月29日の時点で確かめた内容です。",
   balanceNote: {
     text: "この対話では、賛成する側と反対する側の声を同じくらいの数だけ用意したので、区に届いた意見の割合とは違って見えます。実際の割合は、区が審議会で示した整理をそのまま下に載せました。",
@@ -712,13 +726,17 @@ export const CHITOSE_KARASUYAMA_TOPIC: DialogueTopic = {
   sides: {
     for: {
       label: "賛成",
-      counterpartName: "賛成側の声を預かるAI",
+      counterpartName: "賛成役のAI",
       coreValue: "駅前で続ける暮らしと商売、安心して歩ける道、衰えない街",
+      openingClaim:
+        "安心して歩ける駅前と、衰えない街のために、この計画は要ると考えます。",
     },
     against: {
       label: "反対",
-      counterpartName: "反対側の声を預かるAI",
+      counterpartName: "反対役のAI",
       coreValue: "広い空と商店街の雰囲気、日当たりと風、決める前の十分な説明",
+      openingClaim:
+        "高さ140mまで建てられる計画は、広い空と商店街の雰囲気を変えてしまうと考えます。",
     },
   },
   reasons: REASONS,

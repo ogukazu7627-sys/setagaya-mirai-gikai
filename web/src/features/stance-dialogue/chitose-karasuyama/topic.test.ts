@@ -80,7 +80,7 @@ describe("千歳烏山の対話の材料", () => {
       );
       expect(item.label.length, item.materialId).toBeGreaterThan(0);
       expect(item.value.length, item.materialId).toBeGreaterThan(0);
-      const shown = `${item.label}\n${item.value}`;
+      const shown = `${item.label}\n${item.value}\n${item.note ?? ""}`;
       expect(
         findUngroundedNumbers(shown, [item.text]),
         item.materialId
@@ -91,9 +91,36 @@ describe("千歳烏山の対話の材料", () => {
           item.materialId
         ).toEqual([]);
     }
-    // 画面では材料のIDを並びの鍵にしているので、重なってはいけない。
+    // 画面では見出しを並びの鍵にしているので、重なってはいけない。
+    const labels = topic.premise.map((item) => item.label);
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+
+  it("手続きのいまの状況の文は、実在する材料を出どころにしている", () => {
+    const material = topic.materials.find(
+      (candidate) => candidate.id === topic.status.materialId
+    );
+    expect(material).toBeDefined();
+    if (material)
+      expect(
+        findUngroundedNumbers(topic.status.text, [materialText(material)])
+      ).toEqual([]);
+  });
+
+  it("前提には、賛成する側の事実と、反対する側が心配する事実の両方がある", () => {
     const ids = topic.premise.map((item) => item.materialId);
-    expect(new Set(ids).size).toBe(ids.length);
+    // 歩道が広がること（賛成する側の材料）と、風が強まる予測（共通の事実）を並べている。
+    expect(ids).toContain("for-sidewalk");
+    expect(ids).toContain("wind-forecast");
+  });
+
+  it("どちらの役の最初の主張も、材料にない数字を含まない", () => {
+    const record = topic.premise.map((item) => item.text);
+    for (const side of SIDES) {
+      const claim = topic.sides[side].openingClaim;
+      expect(claim.length, side).toBeGreaterThan(0);
+      expect(findUngroundedNumbers(claim, record), side).toEqual([]);
+    }
   });
 
   it("歩み寄りの種の絵柄は、ひとつずつ違う", () => {

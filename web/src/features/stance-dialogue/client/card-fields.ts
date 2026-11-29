@@ -8,7 +8,7 @@ export function cardFieldLabels(
 ): Record<keyof DialogueCard, string> {
   return {
     startingPoint: "私の出発点",
-    understood: "向こう側の話で、もっともだと思ったこと",
+    understood: "相手の話で、もっともだと思ったこと",
     proposal: noBridge ? "いまは歩み寄れない理由" : "私の折衷案",
     openQuestion: "まだ残る問い",
   };
@@ -23,7 +23,7 @@ export const CARD_FIELD_ORDER = [
 
 /**
  * カードの欄に添える顔。だれの話を書く欄かを見分けるためのもの。
- * 出発点は自分の側、もっともだと思ったことは向こう側、折衷案（歩み寄れない理由も）はまとめ役。
+ * 出発点は自分の側、もっともだと思ったことは相手の側、折衷案（歩み寄れない理由も）はまとめ役。
  * 残る問いは、だれの側でもないので顔を付けない。
  */
 export function cardFieldWho(

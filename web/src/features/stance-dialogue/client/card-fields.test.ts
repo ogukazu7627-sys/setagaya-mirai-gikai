@@ -27,7 +27,7 @@ describe("cardFieldWho", () => {
     expect(cardFieldWho("startingPoint", "for")).toBe("for");
   });
 
-  it("もっともだと思ったことの欄には、向こう側の顔を添える", () => {
+  it("もっともだと思ったことの欄には、相手の側の顔を添える", () => {
     expect(cardFieldWho("understood", "against")).toBe("for");
     expect(cardFieldWho("understood", "for")).toBe("against");
   });
