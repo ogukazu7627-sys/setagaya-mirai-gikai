@@ -15,6 +15,8 @@ import { isUuid } from "@/lib/utils/uuid";
 const BILL_LINK_PATTERN =
   /^(?:https:\/\/civictech-setagaya\.org)?\/bills\/([0-9a-f-]{36})\/?([?#].*)?$/iu;
 const HEADING_TAG_PATTERN = /^h([1-6])$/u;
+/** このサイトのホスト。ここへの記事以外のリンクは、カードにはしない */
+const SITE_HOST = "civictech-setagaya.org";
 
 const markdownProcessor = unified()
   .use(remarkParse)
@@ -36,6 +38,24 @@ export function parseColumnBillLink(
     return null;
   }
   return { billId: match[1].toLowerCase(), suffix: match[2] ?? "" };
+}
+
+/**
+ * サイトの外のページ（https で始まり、このサイトではないもの）へのリンクか。
+ * このサイトの別の書き方（www. つき、末尾にドット）は、外とは見なさない。
+ * 利用者名つきの URL（https://名前@ホスト/）は、行き先を見まちがえやすいので通さない。
+ */
+export function isExternalPageUrl(href: string): boolean {
+  if (!href.startsWith("https://")) {
+    return false;
+  }
+  try {
+    const url = new URL(href);
+    const host = url.hostname.replace(/\.$/u, "").replace(/^www\./u, "");
+    return url.username === "" && url.password === "" && host !== SITE_HOST;
+  } catch {
+    return false;
+  }
 }
 
 function getBillLink(node: RootContent | ElementContent | undefined) {

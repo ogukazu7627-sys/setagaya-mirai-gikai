@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { findColumnAuthorProfile } from "../../shared/authors";
+import type { Column } from "../../shared/types";
 import { parseColumnBillLink } from "../../shared/utils/column-bill-links";
 import { getColumnImageSrc } from "../../shared/utils/column-links";
 import {
@@ -87,6 +88,19 @@ describe("getColumns / getColumnBySlug", () => {
   });
 });
 
+/** 記事が使う画像（見出し画像・動画の場面・横長の絵）のファイル名 */
+function getImageFileNames(column: Column): string[] {
+  return [
+    ...(column.eyecatch ? [column.eyecatch.fileName] : []),
+    ...column.blocks.flatMap((block) => {
+      if (block.type === "scenes") {
+        return block.images.map((image) => image.src);
+      }
+      return block.type === "photo" ? [block.image.src] : [];
+    }),
+  ];
+}
+
 describe("リポジトリに置いた読みもの", () => {
   const columns = readColumnsFromDirectory(CONTENT_DIRECTORY);
 
@@ -105,12 +119,7 @@ describe("リポジトリに置いた読みもの", () => {
 
   it("記事が使う画像と、作者のアイコンが置いてある", () => {
     for (const column of columns) {
-      const fileNames = [
-        ...(column.eyecatch ? [column.eyecatch.fileName] : []),
-        ...column.blocks.flatMap((block) =>
-          block.type === "scenes" ? block.images.map((image) => image.src) : []
-        ),
-      ];
+      const fileNames = getImageFileNames(column);
       for (const fileName of fileNames) {
         const imagePath = path.join(
           PUBLIC_DIRECTORY,
@@ -124,6 +133,23 @@ describe("リポジトリに置いた読みもの", () => {
         const avatarPath = path.join(PUBLIC_DIRECTORY, profile.avatarSrc);
         expect(fs.existsSync(avatarPath), avatarPath).toBe(true);
       }
+    }
+  });
+
+  it("記事の画像フォルダに、使っていない画像を置いたままにしない", () => {
+    for (const column of columns) {
+      const directory = path.join(
+        PUBLIC_DIRECTORY,
+        getColumnImageSrc(column.slug, "")
+      );
+      // .DS_Store のような、名前が . で始まるファイルは数えない
+      const placed = fs.existsSync(directory)
+        ? fs.readdirSync(directory).filter((name) => !name.startsWith("."))
+        : [];
+
+      expect(placed.sort(), column.slug).toEqual(
+        [...new Set(getImageFileNames(column))].sort()
+      );
     }
   });
 

@@ -1,5 +1,5 @@
 import type { BlockOf, ColumnBlock, ColumnCard } from "../types";
-import { parseColumnBillLink } from "./column-bill-links";
+import { isExternalPageUrl, parseColumnBillLink } from "./column-bill-links";
 import { isColumnImageFileName } from "./column-links";
 
 /** 部品の名前のあとは、半角でも全角でも空白で区切れる */
@@ -184,19 +184,28 @@ function requireTitle(name: string, argument: string): string {
   return argument;
 }
 
-/** `[題名](URL)` で始まる1行を、カード1枚として読む */
+/**
+ * `[題名](URL)` で始まる1行を、カード1枚として読む。
+ * リンク先はサイト内の記事。allowExternal のときは、サイトの外のページも書ける。
+ */
 function parseCardLink(
   name: string,
-  text: string
+  text: string,
+  options: { allowExternal?: boolean } = {}
 ): { href: string; title: string; rest: string } {
   const link = text.match(LINK_ROW_PATTERN);
   if (!link) {
     fail(name, `「[題名](URL)」の形で書いてください: ${text}`);
   }
-  if (!parseColumnBillLink(link[2])) {
+  const isAllowed =
+    parseColumnBillLink(link[2]) !== null ||
+    (options.allowExternal === true && isExternalPageUrl(link[2]));
+  if (!isAllowed) {
     fail(
       name,
-      `サイト内の記事（/bills/<ID>）へのリンクにしてください: ${text}`
+      options.allowExternal
+        ? `サイト内の記事（/bills/<ID>）か、サイトの外のページ（https://…）へのリンクにしてください: ${text}`
+        : `サイト内の記事（/bills/<ID>）へのリンクにしてください: ${text}`
     );
   }
   return { href: link[2], title: link[1], rest: link[3].trim() };
@@ -226,7 +235,8 @@ function parseSummary(block: RawBlock): ColumnBlock {
   };
 }
 
-function parseScenes(block: RawBlock): ColumnBlock {
+function parseScenes(block: RawBlock): BlockOf<"scenes"> {
+  const name = block.name ?? "scenes";
   const images: Array<{ src: string; alt: string }> = [];
   const captionLines: string[] = [];
   for (const rawLine of block.lines) {
@@ -240,14 +250,26 @@ function parseScenes(block: RawBlock): ColumnBlock {
       continue;
     }
     if (!isColumnImageFileName(image[2])) {
-      fail("scenes", `画像はファイル名だけで書いてください: ${image[2]}`);
+      fail(name, `画像はファイル名だけで書いてください: ${image[2]}`);
     }
     images.push({ src: image[2], alt: image[1] });
   }
   if (images.length === 0) {
-    fail("scenes", "画像がありません");
+    fail(name, "画像がありません");
   }
   return { type: "scenes", images, caption: captionLines.join("") };
+}
+
+function parsePhoto(block: RawBlock): ColumnBlock {
+  // 書き方は動画の場面と同じ（画像の行と説明の文）。画像が1枚という所だけ違う
+  const scenes = parseScenes(block);
+  if (scenes.images.length !== 1) {
+    fail(
+      "photo",
+      "画像は1枚だけ書いてください（続けて置くときは、部品を分けます）"
+    );
+  }
+  return { type: "photo", image: scenes.images[0], caption: scenes.caption };
 }
 
 function parseVoice(block: RawBlock): ColumnBlock {
@@ -262,7 +284,16 @@ function parseVoice(block: RawBlock): ColumnBlock {
 function parseCards(block: RawBlock): ColumnBlock {
   const parts = parseShapedBody("cards", block.lines, /^L$/u, "箇条書き");
   const cards: ColumnCard[] = findLists(parts)[0].rows.map((fields) => {
-    const { href, title } = parseCardLink("cards", fields[0]);
+    const { href, title, rest } = parseCardLink("cards", fields[0], {
+      allowExternal: true,
+    });
+    if (rest !== "") {
+      // かっこをふくむ URL などで、リンクが途中で切れたまま出るのを防ぐ
+      fail(
+        "cards",
+        `リンクのあとは「｜」で区切ってください（URL に ) があると読めません）: ${fields[0]}`
+      );
+    }
     return { href, title, meta: fields[1] ?? "", teaser: fields[2] ?? "" };
   });
   return { type: "cards", label: block.argument, cards };
@@ -449,6 +480,7 @@ function parseClosing(block: RawBlock): ColumnBlock {
 const BLOCK_PARSERS: Record<string, (block: RawBlock) => ColumnBlock> = {
   summary: parseSummary,
   scenes: parseScenes,
+  photo: parsePhoto,
   voice: parseVoice,
   cards: parseCards,
   index: parseIndex,

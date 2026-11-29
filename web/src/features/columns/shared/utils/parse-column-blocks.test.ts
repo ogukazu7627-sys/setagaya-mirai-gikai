@@ -68,6 +68,39 @@ describe("parseColumnBlocks", () => {
     });
   });
 
+  it("photo: 横長の絵1枚と、説明の文を読む", () => {
+    const [block] = parseColumnBlocks(`:::photo
+![明け方の街に立つ高い建物の模型](site-dawn.jpg)
+
+特設サイトの模型から。
+:::`);
+
+    expect(block).toEqual({
+      type: "photo",
+      image: { src: "site-dawn.jpg", alt: "明け方の街に立つ高い建物の模型" },
+      caption: "特設サイトの模型から。",
+    });
+  });
+
+  it("cards: サイトの外のページへのカードも書ける", () => {
+    const [block] = parseColumnBlocks(`:::cards
+- [まだ建っていない140メートルの一日](https://moshimo.civictech-setagaya.org/)｜特設サイト｜模型の街で見られます
+:::`);
+
+    expect(block).toEqual({
+      type: "cards",
+      label: "",
+      cards: [
+        {
+          href: "https://moshimo.civictech-setagaya.org/",
+          title: "まだ建っていない140メートルの一日",
+          meta: "特設サイト",
+          teaser: "模型の街で見られます",
+        },
+      ],
+    });
+  });
+
   it("voice: 引用の文と、出どころの札・説明を読む", () => {
     const [block] =
       parseColumnBlocks(`:::voice 意見書｜区が2026年9月の委員会で紹介
@@ -394,9 +427,39 @@ describe("parseColumnBlocks", () => {
         /:::cards.*箇条書き/u,
       ],
       [
-        "サイトの外への記事カード",
-        ":::cards くわしく読む\n- [区のページ](https://www.city.setagaya.lg.jp/02008/3676.html)\n:::",
-        /:::cards.*サイト内の記事/u,
+        "このサイトの、記事でないページへの記事カード",
+        ":::cards くわしく読む\n- [学ぶ](https://civictech-setagaya.org/learn)\n:::",
+        /:::cards.*サイト内の記事（\/bills\/<ID>）か、サイトの外のページ/u,
+      ],
+      [
+        "https でないページへの記事カード",
+        ":::cards くわしく読む\n- [古いページ](http://example.com/)\n:::",
+        /:::cards.*サイトの外のページ（https:\/\/…）/u,
+      ],
+      [
+        "サイトの外のページを入れた一覧",
+        ":::index 一覧\n\n### 分野\n\n- [特設サイト](https://moshimo.civictech-setagaya.org/)\n:::",
+        /:::index.*サイト内の記事（\/bills\/<ID>）へのリンク/u,
+      ],
+      [
+        "かっこをふくむ URL の記事カード",
+        ":::cards\n- [資料](https://example.jp/a_(1).pdf)｜資料\n:::",
+        /:::cards.*「｜」で区切って/u,
+      ],
+      [
+        "画像のない絵",
+        ":::photo\n説明だけ\n:::",
+        /:::photo.*画像がありません/u,
+      ],
+      [
+        "画像が2枚ある絵",
+        ":::photo\n![一](site-a.jpg)\n![二](site-b.jpg)\n:::",
+        /:::photo.*1枚だけ/u,
+      ],
+      [
+        "フォルダの外を指す絵",
+        ":::photo\n![絵](../secret.jpg)\n:::",
+        /:::photo.*ファイル名だけ/u,
       ],
       [
         "リンクのない記事カード",

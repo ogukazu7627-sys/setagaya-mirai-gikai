@@ -44,6 +44,16 @@ ${AUTHOR}　2026年11月29日
 動画の場面です。
 :::
 
+:::photo
+![模型の街に立つ高い建物](site-dawn.jpg)
+
+特設サイトの模型から。
+:::
+
+:::cards
+- [まだ建っていない140メートルの一日](https://moshimo.civictech-setagaya.org/)｜特設サイト｜模型の街で見られます
+:::
+
 ## 気がかりを、記録で確かめる
 
 ### まず、なぜ140mなのか
@@ -221,6 +231,41 @@ describe("ColumnArticle", () => {
     );
   });
 
+  it("横長の絵を、説明文つきで出す", () => {
+    renderArticle();
+
+    const photo = screen.getByRole("img", { name: "模型の街に立つ高い建物" });
+    expect(photo.getAttribute("src")).toContain("site-dawn.jpg");
+    expect(photo.closest("figure")).toHaveTextContent("特設サイトの模型から。");
+  });
+
+  it("サイトの外へのカードは、どの記事も公開されていなくても出し、別のタブで開く", () => {
+    renderArticle([]);
+
+    const card = screen.getByRole("link", {
+      name: /特設サイト.*まだ建っていない140メートルの一日.*模型の街で見られます/u,
+    });
+    expect(card).toHaveAttribute(
+      "href",
+      "https://moshimo.civictech-setagaya.org/"
+    );
+    expect(card).toHaveAttribute("target", "_blank");
+    expect(card).toHaveAttribute("rel", "noopener noreferrer");
+    expect(card).toHaveTextContent("（別のタブで開きます）");
+  });
+
+  it("題名の下の作者のアイコンは先に読みこみ、記事の終わりのほうは遅らせる", () => {
+    renderArticle();
+
+    const [bylineAvatar, cardAvatar] = screen.getAllByRole("img", {
+      name: "雄倉和輝の写真",
+    });
+    expect(bylineAvatar.closest("header")).not.toBeNull();
+    expect(bylineAvatar).not.toHaveAttribute("loading", "lazy");
+    expect(cardAvatar.closest("aside")).not.toBeNull();
+    expect(cardAvatar).toHaveAttribute("loading", "lazy");
+  });
+
   it("公開されている記事へは、本文・カード・一覧からサイト内リンクで送る", () => {
     renderArticle();
 
@@ -232,6 +277,8 @@ describe("ColumnArticle", () => {
       name: /陳情の審査・2026年7月.*地権者の願いは？.*議員それぞれの態度です/u,
     });
     expect(card).toHaveAttribute("href", `/bills/${PUBLISHED_ID}`);
+    // サイト内の記事へのカードは、同じタブで開く
+    expect(card).not.toHaveAttribute("target");
     expect(
       screen.getByRole("link", {
         name: /地権者の願いは？.*2026年7月の陳情の審査/u,

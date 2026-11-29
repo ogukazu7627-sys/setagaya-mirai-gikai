@@ -27,6 +27,8 @@ describe("findColumnAuthorProfile", () => {
       avatarSrc: "/images/columns/authors/ogura-kazuki.jpg",
     });
     expect(profile?.bio).toContain("東京大学教育学部卒業");
+    // 画面に出すサイトの名前は「みらい議会＠世田谷」と書く
+    expect(profile?.bio).toContain("「みらい議会＠世田谷」");
   });
 
   it("登録のない作者には null を返す", () => {

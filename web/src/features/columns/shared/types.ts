@@ -1,6 +1,9 @@
-/** 記事の中から別の記事へ送るカード1枚 */
+/** 記事の中から別のページへ送るカード1枚 */
 export interface ColumnCard {
-  /** リンク先。サイト内の記事（/bills/<ID>）に限る */
+  /**
+   * リンク先。サイト内の記事（/bills/<ID>）か、サイトの外のページ（https://…）。
+   * 記事の一覧（index）では、サイト内の記事に限る。
+   */
   href: string;
   title: string;
   /** 種類・年月など（例: 委員会の報告・2025年6月） */
@@ -20,6 +23,12 @@ export type ColumnBlock =
   | {
       type: "scenes";
       images: Array<{ src: string; alt: string }>;
+      caption: string;
+    }
+  | {
+      /** 横長の絵1枚（16:9）と説明文 */
+      type: "photo";
+      image: { src: string; alt: string };
       caption: string;
     }
   | { type: "voice"; quote: string; source: string; note: string }
