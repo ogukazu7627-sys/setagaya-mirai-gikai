@@ -1,6 +1,8 @@
 import type { MetadataRoute } from "next";
 import { getBills } from "@/features/bills/server/loaders/get-bills";
 import { BUDGET_QUESTION_CATEGORIES } from "@/features/budget/shared/constants/budget-question-categories";
+import { getColumns } from "@/features/columns/server/loaders/get-columns";
+import { toColumnIsoDate } from "@/features/columns/shared/utils/format-column-date";
 import { findPublishedGeneralQuestionCategoryReferences } from "@/features/general-questions/server/repositories/general-question-repository";
 import { LEARN_LESSONS } from "@/features/learn/shared/learn-lessons";
 import { env } from "@/lib/env";
@@ -28,6 +30,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     routes.councilors(),
     routes.committees(),
     routes.learn(),
+    routes.columns(),
     routes.publicComments(),
   ].map((pathname) => ({
     url: `${baseUrl}${pathname}`,
@@ -38,6 +41,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const learnLessonUrls = LEARN_LESSONS.map((lesson) => ({
     url: `${baseUrl}${routes.learnLesson(lesson.slug)}`,
     lastModified: new Date(),
+    changeFrequency: "monthly" as const,
+    priority: 0.6,
+  }));
+  const columnUrls = getColumns().map((column) => ({
+    url: `${baseUrl}${routes.columnDetail(column.slug)}`,
+    lastModified: new Date(toColumnIsoDate(column.updated)),
     changeFrequency: "monthly" as const,
     priority: 0.6,
   }));
@@ -71,6 +80,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
     ...navigationUrls,
     ...learnLessonUrls,
+    ...columnUrls,
     ...budgetQuestionCategoryUrls,
     ...generalQuestionCategoryUrls,
     ...billUrls,

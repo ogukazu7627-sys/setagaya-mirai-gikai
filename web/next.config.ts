@@ -4,6 +4,13 @@ const isDev = process.env.NODE_ENV === "development";
 
 const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
+  // 読みもの（/columns）の Markdown は実行時にも読むので、関数の中に含める。
+  // キーはルートに当てる glob。"/columns/*" が記事ページ（/columns/[slug]）に当たる。
+  outputFileTracingIncludes: {
+    "/columns": ["./src/features/columns/content/*.md"],
+    "/columns/*": ["./src/features/columns/content/*.md"],
+    "/sitemap.xml": ["./src/features/columns/content/*.md"],
+  },
   async headers() {
     return [
       {
