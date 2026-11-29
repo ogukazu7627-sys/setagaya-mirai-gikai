@@ -71,4 +71,15 @@ export const previewRegistry: PreviewGroup[] = [
       },
     ],
   },
+  {
+    name: "Document Chat",
+    items: [
+      {
+        path: "/dev/features/document-chat",
+        label: "DocumentChatPage",
+        description:
+          "区の公式資料だけをもとに答える資料チャット（AIを使わない見本。資料を探す部分と引用の検査は本物）",
+      },
+    ],
+  },
 ];

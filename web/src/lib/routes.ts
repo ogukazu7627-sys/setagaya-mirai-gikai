@@ -110,6 +110,8 @@ export const routes = {
   // ── 立場をこえる対話 ────────────────────────────────
   stanceDialogueChitoseKarasuyama: () =>
     "/dialogue/chitose-karasuyama" as const,
+  // ── 資料チャット（区の公式資料だけをもとに答えるAI） ──────
+  documentChatKomazawa: () => "/ask/komazawa" as const,
 
   youthDialogueEvent: () => "/events/youth-dialogue-2026-10-03" as const,
   youthDialogueEventApply: (publicToken?: string | null) =>

@@ -128,6 +128,9 @@
   --color-dialogue-sky: #bfe6fb;
   --color-dialogue-me-bg: #dcf0fd;
 
+  /* Document chat: 資料から引用した文につける、蛍光ペンの色。 */
+  --color-document-mark: #fff6d6;
+
   /* Reaction */
   --color-mirai-reaction-active: #dd425f;
   --color-mirai-reaction-inactive: var(--color-mirai-text-muted);
