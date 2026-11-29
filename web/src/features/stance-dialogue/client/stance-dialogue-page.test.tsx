@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -76,9 +82,16 @@ function renderPage(existing = false) {
   );
 }
 
-async function startAsAgainst(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("checkbox"));
+/** 入口の3ページを読み進めて、確認の印をつけ、立場を選ぶ画面へ進む。 */
+async function passIntro(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: /次へ/ }));
+  await user.click(screen.getByRole("button", { name: /次へ/ }));
+  await user.click(screen.getByRole("checkbox"));
   await user.click(screen.getByRole("button", { name: /立場を選ぶ/ }));
+}
+
+async function startAsAgainst(user: ReturnType<typeof userEvent.setup>) {
+  await passIntro(user);
   await user.click(screen.getByRole("button", { name: "反対" }));
   await user.click(
     screen.getByRole("button", { name: "空や街並みが変わってしまう" })
@@ -87,6 +100,14 @@ async function startAsAgainst(user: ReturnType<typeof userEvent.setup>) {
     screen.getByRole("button", { name: /この立場で話しはじめる/ })
   );
   await screen.findByTestId("stance-dialogue-chat");
+}
+
+/** 進み具合の表示で、いまの歩みになっている項目。 */
+function currentStep() {
+  const list = screen.getByRole("list", { name: "対話の進み具合" });
+  return within(list)
+    .getAllByRole("listitem")
+    .find((item) => item.getAttribute("aria-current") === "step");
 }
 
 async function say(user: ReturnType<typeof userEvent.setup>, text: string) {
@@ -113,28 +134,100 @@ describe("StanceDialoguePage", () => {
     vi.restoreAllMocks();
   });
 
-  it("同意するまでは先へ進めず、ページを開いただけでは利用者を作らない", async () => {
+  it("入口は3ページに分かれていて、同意するまでは先へ進めず、利用者も作らない", async () => {
     connect();
+    const user = userEvent.setup();
     renderPage();
     expect(
       await screen.findByRole("heading", {
         name: /向こう側と、\s*話してみる。/,
       })
     ).toBeInTheDocument();
+    // 1ページめには、進み方も確認事項もまだ出さない。
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /次へ/ }));
+    // めくったら、見出しから読めるようにフォーカスを移す。
+    expect(
+      screen.getByRole("heading", { name: "やることは、4つです。" })
+    ).toHaveFocus();
+    expect(screen.getByText("3ページのうち2ページめ")).toBeInTheDocument();
+    expect(screen.getByText("向こう側のAIと話す")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /次へ/ }));
+    expect(
+      screen.getByRole("heading", { name: "始める前に、4つだけ。" })
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /立場を選ぶ/ })).toBeDisabled();
     expect(
       screen.getByText(/これは世論調査や投票ではなく/)
     ).toBeInTheDocument();
+    // ログイン中はアカウントにひもづくことを、同意の前に読めるようにしてある。
+    expect(
+      screen.getByText(/ログイン中はそのアカウントに/)
+    ).toBeInTheDocument();
     expect(actor.ensure).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("入口では、前のページに戻れる", async () => {
+    connect();
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /次へ/ }));
+    await user.click(screen.getByRole("button", { name: /もどる/ }));
+    expect(
+      screen.getByRole("heading", { name: /向こう側と、\s*話してみる。/ })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /もどる/ })
+    ).not.toBeInTheDocument();
+  });
+
+  it("確認の印をつけてから前のページへ戻っても、印は残る", async () => {
+    connect();
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /次へ/ }));
+    await user.click(screen.getByRole("button", { name: /次へ/ }));
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: /もどる/ }));
+    await user.click(screen.getByRole("button", { name: /次へ/ }));
+
+    expect(screen.getByRole("checkbox")).toBeChecked();
+    expect(screen.getByRole("button", { name: /立場を選ぶ/ })).toBeEnabled();
+  });
+
+  it("立場を選ぶ画面で、計画のあらましと、声の数についての注意が読める", async () => {
+    connect();
+    const user = userEvent.setup();
+    renderPage();
+    await passIntro(user);
+    expect(screen.getAllByRole("term").map((term) => term.textContent)).toEqual(
+      topic.premise.map((item) => item.label)
+    );
+    expect(
+      screen.getAllByRole("definition").map((value) => value.textContent)
+    ).toEqual(topic.premise.map((item) => item.value));
+
+    // くわしい文は、押すと開いて読める。
+    const detail = screen.getByText(topic.premise[0].text);
+    expect(detail).not.toBeVisible();
+    await user.click(screen.getByText("くわしく読む"));
+    expect(detail).toBeVisible();
+    expect(screen.getByText(topic.statusNote)).toBeVisible();
+
+    // 両側の声を同じ数だけ用意していることは、立場を選ぶと、開かなくても読める。
+    expect(screen.queryByText(topic.balanceNote.text)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "反対" }));
+    expect(screen.getByText(topic.balanceNote.text)).toBeVisible();
   });
 
   it("反対を選ぶと、賛成側の声を預かるAIが相手になり、選んだ理由を受けて話しはじめる", async () => {
     const store = connect();
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByRole("checkbox"));
-    await user.click(screen.getByRole("button", { name: /立場を選ぶ/ }));
+    await passIntro(user);
     await user.click(screen.getByRole("button", { name: "反対" }));
     expect(
       screen.getByText(/このあとの相手は、\s*賛成側の声を預かるAIです。/)
@@ -164,8 +257,7 @@ describe("StanceDialoguePage", () => {
     connect();
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByRole("checkbox"));
-    await user.click(screen.getByRole("button", { name: /立場を選ぶ/ }));
+    await passIntro(user);
     await user.click(screen.getByRole("button", { name: "賛成" }));
     for (const name of [
       "歩道や広場が広くなる",
@@ -210,6 +302,7 @@ describe("StanceDialoguePage", () => {
     const user = userEvent.setup();
     renderPage();
     await startAsAgainst(user);
+    expect(currentStep()).toHaveTextContent("話す");
     await say(user, "空が狭くなるのが心配です");
     await screen.findByText(/140mは上限を新しくかけるためのもの/);
     await say(user, "上限がないよりはましだと思います");
@@ -221,6 +314,7 @@ describe("StanceDialoguePage", () => {
     expect(
       await screen.findByText(/賛成する人たちがいちばん守りたいもの/)
     ).toBeInTheDocument();
+    expect(currentStep()).toHaveTextContent("相手の気持ち");
     await say(user, "駅前で暮らしを続けることだと思います");
 
     expect(
@@ -238,6 +332,7 @@ describe("StanceDialoguePage", () => {
       })
     ).toBeInTheDocument();
     expect(screen.getByText("あなたの出発点")).toBeInTheDocument();
+    expect(currentStep()).toHaveTextContent("歩み寄り");
   });
 
   it("歩み寄りの種を選んでカードにまとめ、書き直して保存できる", async () => {
@@ -263,11 +358,28 @@ describe("StanceDialoguePage", () => {
       name: /1枚のカードにまとめる/,
     });
     expect(build).toBeDisabled();
+    const [first, second, third] = topic.seeds;
+    const seedButton = (title: string) =>
+      screen.getByRole("button", { name: title });
+    // 選ぶ前は、それぞれの側に残るものは、たたまれている。
+    expect(seedButton(first.title)).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText(first.keepsFor)).not.toBeVisible();
+    await user.click(seedButton(first.title));
+    expect(seedButton(first.title)).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(first.keepsFor)).toBeVisible();
+
+    // 2つまで。3つめは選ばれない。
+    await user.click(seedButton(second.title));
+    await user.click(seedButton(third.title));
+    expect(seedButton(third.title)).toHaveAttribute("aria-pressed", "false");
+    // たたんである説明を開いても、選んだことにはならない。
     await user.click(
-      screen.getByRole("button", {
-        name: "高さのちがう案を並べて、見比べてから決める",
-      })
+      within(seedButton(third.title).closest("li") as HTMLElement).getByText(
+        "それぞれの側に残るものと、残る課題"
+      )
     );
+    expect(seedButton(third.title)).toHaveAttribute("aria-pressed", "false");
+    await user.click(seedButton(second.title));
     await user.click(build);
 
     const understood = await screen.findByLabelText(
@@ -372,6 +484,43 @@ describe("StanceDialoguePage", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("うまくいきませんでした");
     expect(alert).not.toHaveTextContent("Failed to fetch");
+  });
+
+  it("前に始めた対話を開いてやり直すと、入口の確認から読み直す", async () => {
+    const store = connect();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const session = await store.repository.createSession({
+      topicSlug: topic.slug,
+      userId: "test-user",
+      stance: "against",
+      reasonIds: [],
+      consentVersion: "old-version",
+    });
+    await store.repository.insertMessages(session.id, [
+      {
+        turnIndex: 0,
+        role: "counterpart",
+        phase: "listen",
+        content: "前回のつづきです",
+        sourceIds: [],
+        quickReplies: [],
+        requestId: store.uuid(),
+      },
+    ]);
+    const user = userEvent.setup();
+    renderPage(true);
+    await screen.findByText("前回のつづきです");
+    await user.click(screen.getByRole("button", { name: /やり直す/ }));
+
+    // いまの文面を読まないまま、新しい対話を始められないようにする。
+    expect(
+      await screen.findByRole("heading", {
+        name: /向こう側と、\s*話してみる。/,
+      })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("あなたの考えに近いのは、どれですか。")
+    ).not.toBeInTheDocument();
   });
 
   it("途中でやり直すと、いまの対話をやめて立場を選ぶ画面に戻る", async () => {

@@ -1,13 +1,146 @@
 "use client";
 
-import { ArrowRight, Check } from "lucide-react";
+import {
+  ArrowRight,
+  Building2,
+  CalendarClock,
+  Check,
+  ChevronDown,
+  type LucideIcon,
+  Mails,
+} from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { MAX_REASONS } from "../shared/schemas";
 import { oppositeSide, sideOfStance } from "../shared/side";
-import { type DialogueTopic, STANCES, type Stance } from "../shared/types";
-import { SIDE_THEME } from "./side-theme";
+import {
+  type DialogueTopic,
+  type PremiseIcon,
+  type Side,
+  STANCES,
+  type Stance,
+} from "../shared/types";
+import { Buddy } from "./buddy";
+import { ChoiceChip } from "./choice-chip";
+import {
+  Chip,
+  DialogueShell,
+  ErrorNote,
+  HEADING_WRAP,
+  IconBadge,
+  PAGE_HEADING,
+  SoftCard,
+} from "./dialogue-ui";
+import { MaterialSources } from "./material-sources";
+import { SIDE_THEME, UNSELECTED_CHOICE } from "./side-theme";
+
+const PREMISE_ICON: Record<PremiseIcon, LucideIcon> = {
+  plan: Building2,
+  voices: Mails,
+  schedule: CalendarClock,
+};
+
+/** 計画のあらまし。立場を選ぶ前に、何の話かをひと目で確かめられるようにする。 */
+function PremiseCard({ topic }: { topic: DialogueTopic }) {
+  return (
+    <SoftCard className="space-y-4">
+      <h2 className="text-lg font-bold text-mirai-text">まず、いまの状況</h2>
+      <dl className="space-y-2">
+        {topic.premise.map((item) => {
+          const Icon = PREMISE_ICON[item.icon];
+          return (
+            <div
+              key={item.materialId}
+              className="flex items-center gap-4 rounded-3xl bg-dialogue-me-bg p-2 pr-4"
+            >
+              <dt className="flex min-w-0 flex-1 items-center gap-4 text-sm text-mirai-text-secondary">
+                <IconBadge className="size-10 bg-white text-primary-strong">
+                  <Icon className="size-5" />
+                </IconBadge>
+                {item.label}
+              </dt>
+              <dd className="text-lg font-bold text-mirai-text">
+                {item.value}
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+      <details className="group/more rounded-3xl bg-mirai-surface-gray">
+        <summary className="flex cursor-pointer list-none items-center gap-2 p-4 text-sm font-bold text-mirai-text [&::-webkit-details-marker]:hidden">
+          <span className="flex-1">くわしく読む</span>
+          <ChevronDown
+            aria-hidden="true"
+            className="size-4 shrink-0 transition-transform group-open/more:rotate-180"
+          />
+        </summary>
+        <div className="space-y-4 px-4 pb-4">
+          <ul className="space-y-2 text-sm leading-7 text-mirai-text">
+            {topic.premise.map((item) => (
+              <li key={item.materialId}>{item.text}</li>
+            ))}
+          </ul>
+          <MaterialSources
+            topic={topic}
+            ids={topic.premise.map((item) => item.materialId)}
+            heading="出どころ"
+          />
+          <p className="text-xs text-mirai-text-muted">{topic.statusNote}</p>
+        </div>
+      </details>
+    </SoftCard>
+  );
+}
+
+/**
+ * このあと話す相手の紹介。
+ * 両側の声を同じ数だけ用意していて、区に届いた意見の割合とは違うことも、始める前にここで伝える。
+ */
+function CounterpartPreview({
+  topic,
+  side,
+}: {
+  topic: DialogueTopic;
+  /** 相手の側（利用者が選んだ側の反対）。 */
+  side: Side;
+}) {
+  const theme = SIDE_THEME[side];
+  return (
+    <section
+      className={cn(
+        "animate-dialogue-pop space-y-4 rounded-[32px] p-6",
+        theme.bg
+      )}
+    >
+      <div className="flex items-center gap-4">
+        <Buddy who={side} size={64} className="animate-dialogue-float" />
+        <div className="min-w-0 flex-1 space-y-2">
+          <p className={cn("text-base font-bold leading-7", theme.text)}>
+            このあとの相手は、
+            {topic.sides[side].counterpartName}です。
+          </p>
+          <p className="text-sm leading-7 text-mirai-text-secondary">
+            あなたと反対の側の声を紹介しますが、立場を変えるよう求めることはありません。
+          </p>
+        </div>
+      </div>
+      <div className="space-y-2 rounded-3xl bg-white p-4">
+        <h3 className="text-xs font-bold text-mirai-text-secondary">
+          声の数について
+        </h3>
+        <p className="text-sm leading-6 text-mirai-text">
+          {topic.balanceNote.text}
+        </p>
+        <MaterialSources
+          topic={topic}
+          ids={[topic.balanceNote.materialId]}
+          heading="区の整理"
+        />
+      </div>
+    </section>
+  );
+}
 
 /** 立場を4段階から選び、理由を2つまで挙げる。 */
 export function DialogueStanceStep({
@@ -42,128 +175,111 @@ export function DialogueStanceStep({
     );
 
   return (
-    <div className="bg-white">
-      <div className="mx-auto max-w-2xl space-y-12 px-6 pb-24 pt-12">
-        <header className="space-y-4">
-          <p className="text-sm font-bold text-primary-strong">立場を選ぶ</p>
-          <h1 className="text-2xl font-bold leading-snug text-mirai-text">
-            {topic.question}
-          </h1>
-          <p className="text-base font-bold leading-8 text-mirai-text">
+    <DialogueShell>
+      <header className="space-y-4 px-2">
+        <Chip className="bg-primary-strong text-white">立場を選ぶ</Chip>
+        <h1 className={PAGE_HEADING}>{topic.question}</h1>
+      </header>
+
+      <PremiseCard topic={topic} />
+
+      <SoftCard className="space-y-6">
+        <div className="space-y-2">
+          <h2
+            className={cn(
+              "text-lg font-bold leading-snug text-mirai-text",
+              HEADING_WRAP
+            )}
+          >
             あなたの考えに近いのは、どれですか。
-          </p>
+          </h2>
           <p className="text-sm leading-7 text-mirai-text-secondary">
             迷っている人は、いまの気持ちに近いほうを選んでください。あとで変わっても構いません。
           </p>
-        </header>
-
-        <fieldset className="space-y-4">
+        </div>
+        <fieldset className="min-w-0 space-y-4">
           <legend className="sr-only">あなたの立場</legend>
           {STANCES.map((option) => {
             const selected = stance === option;
-            const theme = SIDE_THEME[sideOfStance(option)];
+            const optionSide = sideOfStance(option);
+            const theme = SIDE_THEME[optionSide];
             return (
               <Button
                 key={option}
                 type="button"
-                variant="outline"
+                variant="ghost"
                 aria-pressed={selected}
                 onClick={() => choose(option)}
                 className={cn(
-                  "h-16 w-full justify-start gap-4 rounded-2xl border-2 px-6 text-base",
-                  selected
-                    ? cn(theme.border, theme.bg, theme.text)
-                    : "border-mirai-border text-mirai-text"
+                  "h-auto min-h-20 w-full justify-start gap-2 whitespace-normal rounded-3xl px-4 py-4 text-base transition-all",
+                  selected ? cn("ring-4", theme.selected) : UNSELECTED_CHOICE
                 )}
               >
-                <span
-                  aria-hidden="true"
-                  className={cn("size-4 shrink-0 rounded-full", theme.dot)}
+                <Buddy
+                  who={optionSide}
+                  size={48}
+                  className={cn(
+                    "transition-transform",
+                    selected && "scale-110"
+                  )}
                 />
-                <span className="flex-1 text-left">
+                <span className="min-w-0 flex-1 pl-2 text-left">
                   {topic.stanceLabels[option]}
                 </span>
-                {selected && <Check aria-hidden="true" className="size-6" />}
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "flex size-6 shrink-0 items-center justify-center rounded-full",
+                    selected ? cn(theme.dot, "text-white") : "bg-white"
+                  )}
+                >
+                  {selected && <Check className="size-4" />}
+                </span>
               </Button>
             );
           })}
         </fieldset>
+      </SoftCard>
 
-        {stance && side && (
-          <section className="space-y-8">
-            <div className="space-y-4">
-              <h2 className="text-xl font-bold text-mirai-text">
-                そう考える理由は？
-              </h2>
-              <p className="text-sm leading-7 text-mirai-text-secondary">
-                近いものを{MAX_REASONS}
-                つまで選べます。あてはまるものが無ければ、選ばずに進めます。
-              </p>
-              <ul className="flex flex-wrap gap-2">
-                {reasons.map((reason) => {
-                  const selected = reasonIds.includes(reason.id);
-                  return (
-                    <li key={reason.id}>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        aria-pressed={selected}
-                        onClick={() => toggleReason(reason.id)}
-                        className={cn(
-                          "h-auto min-h-12 whitespace-normal rounded-full border px-4 py-2 text-left text-sm",
-                          selected
-                            ? cn(
-                                SIDE_THEME[side].border,
-                                SIDE_THEME[side].bg,
-                                SIDE_THEME[side].text
-                              )
-                            : "border-mirai-border text-mirai-text"
-                        )}
-                      >
-                        {selected && (
-                          <Check aria-hidden="true" className="size-4" />
-                        )}
-                        {reason.label}
-                      </Button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
+      {stance && side && (
+        <>
+          <SoftCard className="space-y-4">
+            <h2 className="text-xl font-bold text-mirai-text">
+              そう考える理由は？
+            </h2>
+            <p className="text-sm leading-7 text-mirai-text-secondary">
+              近いものを{MAX_REASONS}
+              つまで選べます。あてはまるものが無ければ、選ばずに進めます。
+            </p>
+            <ul className="flex flex-wrap gap-2">
+              {reasons.map((reason) => (
+                <li key={reason.id}>
+                  <ChoiceChip
+                    selected={reasonIds.includes(reason.id)}
+                    theme={SIDE_THEME[side]}
+                    onClick={() => toggleReason(reason.id)}
+                  >
+                    {reason.label}
+                  </ChoiceChip>
+                </li>
+              ))}
+            </ul>
+          </SoftCard>
 
-            <div
-              className={cn(
-                "space-y-2 rounded-2xl border-l-4 p-6",
-                SIDE_THEME[oppositeSide(side)].border,
-                SIDE_THEME[oppositeSide(side)].bg
-              )}
-            >
-              <p className="text-sm font-bold text-mirai-text">
-                このあとの相手は、
-                {topic.sides[oppositeSide(side)].counterpartName}です。
-              </p>
-              <p className="text-sm leading-7 text-mirai-text-secondary">
-                あなたと反対の側の声を紹介しますが、立場を変えるよう求めることはありません。
-              </p>
-            </div>
+          <CounterpartPreview topic={topic} side={oppositeSide(side)} />
 
-            {error && (
-              <p role="alert" className="text-sm font-bold text-destructive">
-                {error}
-              </p>
-            )}
-            <Button
-              type="button"
-              disabled={busy}
-              onClick={() => onSubmit(stance, reasonIds)}
-              className="h-14 w-full text-base"
-            >
-              {busy ? "準備しています…" : "この立場で話しはじめる"}
-              {!busy && <ArrowRight aria-hidden="true" className="size-4" />}
-            </Button>
-          </section>
-        )}
-      </div>
-    </div>
+          <ErrorNote message={error} />
+          <Button
+            type="button"
+            disabled={busy}
+            onClick={() => onSubmit(stance, reasonIds)}
+            className="h-14 w-full text-base"
+          >
+            {busy ? "準備しています…" : "この立場で話しはじめる"}
+            {!busy && <ArrowRight aria-hidden="true" className="size-4" />}
+          </Button>
+        </>
+      )}
+    </DialogueShell>
   );
 }

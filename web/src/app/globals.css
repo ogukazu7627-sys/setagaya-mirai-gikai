@@ -115,6 +115,13 @@
   --color-dialogue-against-bg: #fbefe4;
   --color-dialogue-bridge: #5b4b8a;
   --color-dialogue-bridge-bg: #f0edf8;
+  /* キャラクターの体の色。選んだものを囲む輪に使う。 */
+  --color-dialogue-for-soft: #8ad4cb;
+  --color-dialogue-against-soft: #f3c48e;
+  --color-dialogue-bridge-soft: #bdb0e6;
+  /* 背景の空の色と、自分の発言の吹き出しの色。 */
+  --color-dialogue-sky: #bfe6fb;
+  --color-dialogue-me-bg: #dcf0fd;
 
   /* Reaction */
   --color-mirai-reaction-active: #dd425f;
@@ -436,6 +443,17 @@
       to bottom,
       var(--mirai-gradient-start),
       var(--mirai-gradient-end)
+    );
+  }
+
+  /* 立場をこえる対話：空の色から紙の色へ、ゆっくり変わる背景 */
+  .bg-dialogue-sky {
+    background-color: var(--color-mirai-surface);
+    background-image: linear-gradient(
+      to bottom,
+      var(--color-dialogue-sky) 0,
+      var(--mirai-gradient-end) 240px,
+      var(--color-mirai-surface) 720px
     );
   }
 
@@ -2895,6 +2913,64 @@
   100% {
     opacity: 0;
     transform: translate(52px, -34px) rotate(-18deg) scale(0.65);
+  }
+}
+
+/* 立場をこえる対話：ふわりと現れる、ゆっくり浮く、考え中の点 */
+@keyframes dialogue-pop {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-dialogue-pop {
+  animation: dialogue-pop 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes dialogue-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-dialogue-float {
+  animation: dialogue-float 3.6s ease-in-out infinite;
+}
+
+@keyframes dialogue-typing {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+
+  30% {
+    opacity: 1;
+    transform: translateY(-4px);
+  }
+}
+
+.animate-dialogue-typing {
+  animation: dialogue-typing 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-dialogue-pop,
+  .animate-dialogue-float,
+  .animate-dialogue-typing {
+    animation: none;
   }
 }
 

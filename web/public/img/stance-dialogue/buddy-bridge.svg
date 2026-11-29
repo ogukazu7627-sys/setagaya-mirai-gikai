@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <circle cx="60" cy="60" r="60" fill="#F0EDF8"/>
+  <rect x="24" y="26" width="72" height="66" rx="30" fill="#BDB0E6"/>
+  <path d="M24 56c0-16.570 13.430-30 30-30h12c10.600 0 19.900 5.500 25.200 13.800C86.300 34.900 79.600 32 72 32H56c-14.900 0-27 12.100-27 27v6c0 7.300 2.900 13.900 7.600 18.800C29.200 78.300 24 69.800 24 60v-4z" fill="#fff" opacity=".35"/>
+  <ellipse cx="48" cy="56" rx="4.200" ry="5.600" fill="#3D3166"/>
+  <ellipse cx="72" cy="56" rx="4.200" ry="5.600" fill="#3D3166"/>
+  <circle cx="49.400" cy="54.200" r="1.400" fill="#fff"/>
+  <circle cx="73.400" cy="54.200" r="1.400" fill="#fff"/>
+  <path d="M52 68.500c2.600 3.800 13.400 3.800 16 0" stroke="#3D3166" stroke-width="3.200" stroke-linecap="round"/>
+  <ellipse cx="40.500" cy="66" rx="4.500" ry="3.200" fill="#F4A796" opacity=".6"/>
+  <ellipse cx="79.500" cy="66" rx="4.500" ry="3.200" fill="#F4A796" opacity=".6"/>
+  <path d="M91 22l2.200 5.300 5.300 2.200-5.300 2.200L91 37l-2.200-5.300-5.300-2.200 5.300-2.200L91 22z" fill="#F7C948"/>
+</svg>

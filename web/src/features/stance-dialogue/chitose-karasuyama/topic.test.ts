@@ -59,7 +59,7 @@ describe("千歳烏山の対話の材料", () => {
     expect(topic.balanceNote.text.length).toBeGreaterThan(10);
   });
 
-  it("入口の前提は、実在する材料を出どころにしている", () => {
+  it("前提のくわしい文は、実在する材料を出どころにしている", () => {
     for (const item of topic.premise) {
       const material = topic.materials.find(
         (candidate) => candidate.id === item.materialId
@@ -71,6 +71,34 @@ describe("千歳烏山の対話の材料", () => {
           item.materialId
         ).toEqual([]);
     }
+  });
+
+  it("前提の見出しと値は空でなく、数字はくわしい文と材料にもある", () => {
+    for (const item of topic.premise) {
+      const material = topic.materials.find(
+        (candidate) => candidate.id === item.materialId
+      );
+      expect(item.label.length, item.materialId).toBeGreaterThan(0);
+      expect(item.value.length, item.materialId).toBeGreaterThan(0);
+      const shown = `${item.label}\n${item.value}`;
+      expect(
+        findUngroundedNumbers(shown, [item.text]),
+        item.materialId
+      ).toEqual([]);
+      if (material)
+        expect(
+          findUngroundedNumbers(shown, [materialText(material)]),
+          item.materialId
+        ).toEqual([]);
+    }
+    // 画面では材料のIDを並びの鍵にしているので、重なってはいけない。
+    const ids = topic.premise.map((item) => item.materialId);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("歩み寄りの種の絵柄は、ひとつずつ違う", () => {
+    const icons = topic.seeds.map((seed) => seed.icon);
+    expect(new Set(icons).size).toBe(icons.length);
   });
 
   it("どの立場にも呼び名があり、どちらの側にも理由が5つ以上ある", () => {

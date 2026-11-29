@@ -51,8 +51,15 @@ export type StanceReason = {
   counterMaterialIds: readonly string[];
 };
 
+/** 前提の絵柄。画面でアイコンに置きかえる。 */
+export type PremiseIcon = "plan" | "voices" | "schedule";
+
+/** 歩み寄りの種の絵柄。画面でアイコンに置きかえる。 */
+export type SeedIcon = "compare" | "money" | "shop" | "wind" | "talk" | "lower";
+
 export type BridgeSeed = {
   id: string;
+  icon: SeedIcon;
   title: string;
   detail: string;
   /** この案で、賛成側の大事なことがどう守られるか。 */
@@ -78,8 +85,15 @@ export type DialogueTopic = {
   title: string;
   /** 賛否を選んでもらう対象。画面では、このあとに「あなたの考えに近いのは」と続ける。 */
   question: string;
-  /** 入口で見せる前提。材料のIDで出どころを示す。 */
-  premise: readonly { text: string; materialId: string }[];
+  /** 立場を選ぶ前に見せる前提。材料のIDで出どころを示す。 */
+  premise: readonly {
+    icon: PremiseIcon;
+    /** ひと目で分かる見出しと値。くわしい文は text に書く。 */
+    label: string;
+    value: string;
+    text: string;
+    materialId: string;
+  }[];
   /** いまの段階（まだ決まっていない、など）。日付が動いたら差し替える。 */
   statusNote: string;
   /** 両側の声を同じ数だけ並べていることの断り書きと、実際の割合を示す材料。 */

@@ -84,6 +84,9 @@ export function useStanceDialogue(
   const [error, setError] = useState<string | null>(null);
   const [pendingText, setPendingText] = useState<string | null>(null);
   const sending = useRef(false);
+  // このページを開いてから、入口の確認を済ませたか。
+  // 前の版の文面に同意した対話を再開してやり直すとき、いまの文面を読まずに始めないようにする。
+  const passedIntro = useRef(false);
 
   const applySession = useCallback((next: SessionPayload) => {
     setSession(next);
@@ -250,7 +253,7 @@ export function useStanceDialogue(
         setSession(null);
         setCard(null);
         setInputText("");
-        setView("stance");
+        setView(passedIntro.current ? "stance" : "intro");
       }),
     [apiBasePath, runExclusive, session, view]
   );
@@ -265,7 +268,10 @@ export function useStanceDialogue(
     pendingText,
     setInput: (value: string) =>
       setInputText(value.slice(0, MAX_USER_MESSAGE_LENGTH)),
-    goToStance: () => goTo("stance"),
+    goToStance: () => {
+      passedIntro.current = true;
+      goTo("stance");
+    },
     goToBridge: () => goTo("bridge"),
     start,
     send: (content: string) => sendTurn("answer", content),

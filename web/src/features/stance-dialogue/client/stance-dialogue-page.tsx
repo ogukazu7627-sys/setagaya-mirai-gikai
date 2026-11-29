@@ -1,13 +1,16 @@
 "use client";
 
 import { useEffect } from "react";
+import { sideOfStance } from "../shared/side";
 import type { DialogueTopic } from "../shared/types";
+import { Buddy } from "./buddy";
 import { DialogueBridge } from "./dialogue-bridge";
-import { DialogueCardEditor } from "./dialogue-card-editor";
 import { DialogueCardDone } from "./dialogue-card-done";
+import { DialogueCardEditor } from "./dialogue-card-editor";
 import { DialogueChat } from "./dialogue-chat";
 import { DialogueIntro } from "./dialogue-intro";
 import { DialogueStanceStep } from "./dialogue-stance-step";
+import { DialogueShell } from "./dialogue-ui";
 import { type DialogueActor, useStanceDialogue } from "./use-stance-dialogue";
 
 /**
@@ -34,9 +37,14 @@ export function StanceDialoguePage({
 
   if (view === "loading")
     return (
-      <div className="bg-white px-6 py-24 text-sm text-mirai-text-muted">
-        読みこんでいます…
-      </div>
+      <DialogueShell>
+        <div className="flex flex-col items-center gap-4 py-24">
+          <Buddy who="bridge" size={64} className="animate-dialogue-float" />
+          <p className="text-sm font-bold text-mirai-text-secondary">
+            読みこんでいます…
+          </p>
+        </div>
+      </DialogueShell>
     );
   if (view === "intro")
     return (
@@ -87,6 +95,7 @@ export function StanceDialoguePage({
         topic={topic}
         card={card}
         bridgeChoice={session.bridge?.bridgeChoice ?? "bridge"}
+        userSide={sideOfStance(session.stance)}
         busy={dialogue.busy}
         onRestart={dialogue.restart}
       />

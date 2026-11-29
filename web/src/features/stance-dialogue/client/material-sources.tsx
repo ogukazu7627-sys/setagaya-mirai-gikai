@@ -1,4 +1,4 @@
-import { ChevronDown, ExternalLink } from "lucide-react";
+import { ChevronDown, ExternalLink, FileText } from "lucide-react";
 import Link from "next/link";
 import { routes } from "@/lib/routes";
 import { findMaterials } from "../shared/grounding";
@@ -21,30 +21,35 @@ export function MaterialSources({
   if (materials.length === 0) return null;
   return (
     <div className="space-y-2">
-      <p className="text-xs font-bold text-mirai-text-muted">{heading}</p>
+      <p className="flex items-center gap-2 text-xs font-bold text-mirai-text-muted">
+        <FileText aria-hidden="true" className="size-4" />
+        {heading}
+      </p>
       <ul className="space-y-2">
         {materials.map((material) => (
           <li key={material.id}>
-            <details className="group rounded-lg border border-mirai-border bg-white">
+            <details className="group/source rounded-3xl bg-white ring-1 ring-mirai-surface-muted">
               <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2 text-xs text-mirai-text-secondary [&::-webkit-details-marker]:hidden">
                 <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                  <span className="shrink-0 rounded-full bg-mirai-surface-tag px-2 py-1 font-bold text-mirai-text">
+                  <span className="shrink-0 rounded-full bg-mirai-surface-grouped px-2 py-1 font-bold text-mirai-text">
                     {MATERIAL_KIND_LABELS[material.kind]}
                   </span>
-                  <span className="leading-5">{material.theme}</span>
+                  <span className="leading-6">{material.theme}</span>
                 </span>
                 <ChevronDown
                   aria-hidden="true"
-                  className="size-4 shrink-0 transition-transform group-open:rotate-180"
+                  className="size-4 shrink-0 transition-transform group-open/source:rotate-180"
                 />
               </summary>
-              <div className="space-y-2 border-t border-mirai-border px-4 py-4 text-sm leading-7 text-mirai-text">
+              <div className="space-y-2 px-4 pb-4 pt-2 text-sm leading-7 text-mirai-text">
                 {material.quote ? (
-                  <blockquote className="border-l-2 border-mirai-border-light pl-4">
+                  <blockquote className="rounded-2xl bg-mirai-surface p-4 font-mirai-serif">
                     「{material.quote}」
                   </blockquote>
                 ) : (
-                  <p>{material.summary}</p>
+                  <p className="rounded-2xl bg-mirai-surface p-4">
+                    {material.summary}
+                  </p>
                 )}
                 <p className="text-xs leading-6 text-mirai-text-muted">
                   {material.quote ? "原文。" : "要旨。"}出どころ：

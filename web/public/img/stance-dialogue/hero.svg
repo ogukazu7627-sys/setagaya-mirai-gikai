@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" fill="none">
+  <defs>
+    <linearGradient id="sky" x1="320" y1="0" x2="320" y2="400" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#9EDCFF"/>
+      <stop offset="1" stop-color="#EFFAFF"/>
+    </linearGradient>
+    <linearGradient id="hill" x1="320" y1="290" x2="320" y2="400" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#DDF1D6"/>
+      <stop offset="1" stop-color="#C9E8C4"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="400" fill="url(#sky)"/>
+  <!-- 太陽と雲 -->
+  <circle cx="548" cy="78" r="38" fill="#FFF3BF"/>
+  <circle cx="548" cy="78" r="26" fill="#FFE27A"/>
+  <g fill="#fff" opacity=".95">
+    <ellipse cx="118" cy="84" rx="46" ry="20"/>
+    <ellipse cx="90" cy="92" rx="30" ry="15"/>
+    <ellipse cx="150" cy="94" rx="34" ry="14"/>
+    <ellipse cx="438" cy="56" rx="38" ry="16"/>
+    <ellipse cx="470" cy="64" rx="28" ry="12"/>
+  </g>
+  <!-- まだ建っていない塔（点線） -->
+  <rect x="296" y="52" width="48" height="262" rx="12" fill="#fff" opacity=".45"/>
+  <rect x="296" y="52" width="48" height="262" rx="12" stroke="#7B6BB5" stroke-width="3" stroke-dasharray="7 9" stroke-linecap="round"/>
+  <g stroke="#7B6BB5" stroke-width="2" stroke-linecap="round" opacity=".45">
+    <path d="M308 88h24M308 118h24M308 148h24M308 178h24M308 208h24M308 238h24M308 268h24"/>
+  </g>
+  <!-- まちなみ（左） -->
+  <g>
+    <rect x="34" y="246" width="62" height="70" rx="8" fill="#FFE4C7"/>
+    <path d="M28 250c0-9 7-16 16-16h42c9 0 16 7 16 16v4H28v-4z" fill="#F4A261"/>
+    <rect x="50" y="276" width="14" height="40" rx="4" fill="#fff"/>
+    <rect x="72" y="270" width="14" height="14" rx="4" fill="#fff"/>
+    <rect x="100" y="262" width="52" height="54" rx="8" fill="#DCEFFB"/>
+    <path d="M96 266c0-8 6-14 14-14h32c8 0 14 6 14 14v4H96v-4z" fill="#69B7E8"/>
+    <rect x="112" y="282" width="12" height="12" rx="3" fill="#fff"/>
+    <rect x="130" y="282" width="12" height="12" rx="3" fill="#fff"/>
+  </g>
+  <!-- まちなみ（右） -->
+  <g>
+    <rect x="490" y="258" width="54" height="58" rx="8" fill="#FBE3EC"/>
+    <path d="M486 262c0-8 6-14 14-14h34c8 0 14 6 14 14v4h-62v-4z" fill="#E98AAE"/>
+    <rect x="502" y="280" width="12" height="12" rx="3" fill="#fff"/>
+    <rect x="520" y="280" width="12" height="36" rx="4" fill="#fff"/>
+    <rect x="548" y="244" width="60" height="72" rx="8" fill="#E9F6D8"/>
+    <path d="M542 248c0-9 7-16 16-16h40c9 0 16 7 16 16v4h-72v-4z" fill="#8CC66A"/>
+    <rect x="562" y="270" width="14" height="14" rx="4" fill="#fff"/>
+    <rect x="584" y="270" width="14" height="14" rx="4" fill="#fff"/>
+    <rect x="572" y="292" width="14" height="24" rx="4" fill="#fff"/>
+  </g>
+  <!-- 丘 -->
+  <path d="M0 322c70-26 150-8 220-14 78-7 132 20 206 8 72-12 142-22 214-2v86H0v-78z" fill="url(#hill)"/>
+  <!-- 歩み寄りの橋（点線の弧） -->
+  <path d="M232 250c44-64 132-64 176 0" stroke="#7B6BB5" stroke-width="4" stroke-linecap="round" stroke-dasharray="2 12"/>
+  <circle cx="320" cy="198" r="22" fill="#fff"/>
+  <circle cx="320" cy="198" r="22" stroke="#BDB0E6" stroke-width="3"/>
+  <path d="M320 208.500l-1.300-1.200c-4.700-4.200-7.700-7-7.700-10.400 0-2.800 2.200-4.900 4.900-4.900 1.600 0 3.100.700 4.100 1.900 1-1.200 2.500-1.900 4.100-1.900 2.700 0 4.900 2.100 4.900 4.900 0 3.400-3 6.200-7.700 10.400l-1.300 1.200z" fill="#E87CA0"/>
+  <!-- 賛成側のキャラクター（左） -->
+  <g transform="translate(132 196)">
+    <ellipse cx="52" cy="124" rx="40" ry="8" fill="#0E4A4A" opacity=".12"/>
+    <path d="M4 34C4 15.200 19.200 0 38 0h30c18.800 0 34 15.200 34 34v26c0 18.800-15.200 34-34 34H58L40 110c-2.700 2.400-6.900.300-6.600-3.300l1.100-13.900C17.300 88.800 4 76 4 60V34z" fill="#8AD4CB"/>
+    <path d="M4 34C4 15.200 19.200 0 38 0h30c12 0 22.500 6.200 28.600 15.600C91 11.200 84 8 76 8H42C24.300 8 10 22.300 10 40v22c0 9 3.700 17.100 9.700 22.900l-.400 5C10.600 83.700 4 72.600 4 60V34z" fill="#fff" opacity=".35"/>
+    <ellipse cx="42" cy="42" rx="6" ry="8" fill="#0E4A4A"/>
+    <ellipse cx="74" cy="42" rx="6" ry="8" fill="#0E4A4A"/>
+    <circle cx="44.500" cy="39.500" r="2" fill="#fff"/>
+    <circle cx="76.500" cy="39.500" r="2" fill="#fff"/>
+    <path d="M48 60c4 6 16 6 20 0" stroke="#0E4A4A" stroke-width="4.500" stroke-linecap="round"/>
+    <ellipse cx="30" cy="57" rx="7" ry="5" fill="#F4A796" opacity=".65"/>
+    <ellipse cx="86" cy="57" rx="7" ry="5" fill="#F4A796" opacity=".65"/>
+  </g>
+  <!-- 反対側のキャラクター（右） -->
+  <g transform="translate(402 196)">
+    <ellipse cx="54" cy="124" rx="40" ry="8" fill="#693410" opacity=".12"/>
+    <path d="M102 34C102 15.200 86.800 0 68 0H38C19.200 0 4 15.200 4 34v26c0 18.800 15.200 34 34 34h10l18 16c2.700 2.400 6.900.300 6.600-3.300L71.500 92.800C88.700 88.800 102 76 102 60V34z" fill="#F3C48E"/>
+    <path d="M4 34C4 15.200 19.200 0 38 0h30c12 0 22.500 6.200 28.600 15.600C91 11.200 84 8 76 8H42C24.300 8 10 22.300 10 40v22c0 9 3.700 17.100 9.700 22.900C10.600 83.700 4 72.600 4 60V34z" fill="#fff" opacity=".35"/>
+    <ellipse cx="32" cy="42" rx="6" ry="8" fill="#693410"/>
+    <ellipse cx="64" cy="42" rx="6" ry="8" fill="#693410"/>
+    <circle cx="34.500" cy="39.500" r="2" fill="#fff"/>
+    <circle cx="66.500" cy="39.500" r="2" fill="#fff"/>
+    <path d="M38 60c4 6 16 6 20 0" stroke="#693410" stroke-width="4.500" stroke-linecap="round"/>
+    <ellipse cx="20" cy="57" rx="7" ry="5" fill="#F4A796" opacity=".7"/>
+    <ellipse cx="76" cy="57" rx="7" ry="5" fill="#F4A796" opacity=".7"/>
+  </g>
+  <!-- 吹き出し：賛成側は「まち・くらし」、反対側は「空」 -->
+  <g>
+    <rect x="150" y="118" width="76" height="56" rx="20" fill="#fff"/>
+    <path d="M176 172l-4 14 18-12-14-2z" fill="#fff"/>
+    <rect x="172" y="140" width="32" height="22" rx="4" fill="#8AD4CB"/>
+    <path d="M168 142c0-5 4-9 9-9h22c5 0 9 4 9 9v2h-40v-2z" fill="#0F6E6E"/>
+    <rect x="184" y="149" width="8" height="13" rx="2" fill="#fff"/>
+  </g>
+  <g>
+    <rect x="414" y="118" width="76" height="56" rx="20" fill="#fff"/>
+    <path d="M464 172l4 14-18-12 14-2z" fill="#fff"/>
+    <circle cx="462" cy="140" r="9" fill="#FFD166"/>
+    <ellipse cx="446" cy="152" rx="14" ry="8" fill="#BFE3FA"/>
+    <ellipse cx="458" cy="155" rx="12" ry="7" fill="#BFE3FA"/>
+  </g>
+</svg>
