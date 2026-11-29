@@ -52,7 +52,7 @@ export type StanceReason = {
 };
 
 /** 前提の絵柄。画面でアイコンに置きかえる。 */
-export type PremiseIcon = "plan" | "voices" | "schedule";
+export type PremiseIcon = "height" | "homes" | "walk" | "wind";
 
 /** 歩み寄りの種の絵柄。画面でアイコンに置きかえる。 */
 export type SeedIcon = "compare" | "money" | "shop" | "wind" | "talk" | "lower";
@@ -74,8 +74,10 @@ export type BridgeSeed = {
 export type SideProfile = {
   /** 立場を選ぶ画面の呼び名（例: 賛成）。 */
   label: string;
-  /** この側の声を預かるAIの呼び名。 */
+  /** この側の役をするAIの呼び名（例: 賛成役のAI）。 */
   counterpartName: string;
+  /** 対話の最初に、この側の役のAIが言う主張。材料にあることだけで、短く書く。 */
+  openingClaim: string;
   /** この側がいちばん守りたいもの。まとめの画面で並べて見せる。 */
   coreValue: string;
 };
@@ -85,16 +87,23 @@ export type DialogueTopic = {
   title: string;
   /** 賛否を選んでもらう対象。画面では、このあとに「あなたの考えに近いのは」と続ける。 */
   question: string;
-  /** 立場を選ぶ前に見せる前提。材料のIDで出どころを示す。 */
+  /**
+   * 立場を選ぶ前に見せる前提。話し合いの手がかりになる事実を、どちらの側にも寄せずに並べる。
+   * 材料のIDで出どころを示す。
+   */
   premise: readonly {
     icon: PremiseIcon;
     /** ひと目で分かる見出しと値。くわしい文は text に書く。 */
     label: string;
     value: string;
+    /** 値の下に小さく添える断り（だれの説明か、対策をするとどうなるか、など）。 */
+    note?: string;
     text: string;
     materialId: string;
   }[];
-  /** いまの段階（まだ決まっていない、など）。日付が動いたら差し替える。 */
+  /** 手続きのいまの状況（まだ決まっていない、など）。手続きが進んだら差し替える。 */
+  status: { text: string; materialId: string };
+  /** いつの時点で確かめた内容か。 */
   statusNote: string;
   /** 両側の声を同じ数だけ並べていることの断り書きと、実際の割合を示す材料。 */
   balanceNote: { text: string; materialId: string };
@@ -115,8 +124,8 @@ export type MessageRole = (typeof MESSAGE_ROLES)[number];
 /**
  * 相手のAIの発言がどの段階のものか。
  * - listen: 最初のあいさつと問い
- * - exchange: 受け止め＋向こう側の声を1つ＋問い
- * - mirror: 「向こう側が守りたいものは何だと思うか」を聞く
+ * - exchange: 受け＋相手の側の主張を1つ＋問い
+ * - mirror: 「相手の側が守りたいものは何だと思うか」を聞く
  * - handoff: 答えを受け止め、役を降りる
  * - pause: 安全の案内。段階を進めず、利用者の発言も保存しない
  */

@@ -1,5 +1,5 @@
 /** 同意の文面を変えたら、この版も変える。どの文面に同意したかを会話ごとに残すため。 */
-export const STANCE_DIALOGUE_CONSENT_VERSION = "2026-11-29-v2";
+export const STANCE_DIALOGUE_CONSENT_VERSION = "2026-11-29-v3";
 
 export type ConsentIcon = "save" | "use" | "send" | "ai";
 
@@ -35,7 +35,7 @@ export const STANCE_DIALOGUE_CONSENT_ITEMS: readonly {
     icon: "ai",
     title: "相手は実在の人ではありません",
     detail:
-      "記録に残っている声をもとに話すAIです。区や議会の公式な見解でもありません。",
+      "賛成役・反対役として意見を言うAIです。話す中身は、区の資料や会議の記録に残っている声をもとにしています。区や議会の公式な見解ではありません。",
   },
 ];
 

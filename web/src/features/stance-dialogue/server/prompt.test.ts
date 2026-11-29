@@ -14,20 +14,20 @@ const base = {
 };
 
 describe("buildCounterpartPrompt", () => {
-  it("反対を選んだ利用者には、賛成する側の声を預かる役を与える", () => {
+  it("反対を選んだ利用者には、賛成する側の役を与える", () => {
     const prompt = buildCounterpartPrompt(base);
-    expect(prompt).toContain("この計画に賛成する人たちの声を預かる役です");
+    expect(prompt).toContain("この計画に賛成する側のひとりになりきり");
     expect(prompt).toContain("「反対」を選びました");
     expect(prompt).toContain("空や街並みが変わってしまう");
   });
 
-  it("賛成を選んだ利用者には、反対する側の声を預かる役を与える", () => {
+  it("賛成を選んだ利用者には、反対する側の役を与える", () => {
     const prompt = buildCounterpartPrompt({
       ...base,
       stance: "lean_for",
       reasonIds: [],
     });
-    expect(prompt).toContain("この計画に反対する人たちの声を預かる役です");
+    expect(prompt).toContain("この計画に反対する側のひとりになりきり");
     expect(prompt).toContain("（選んでいない）");
   });
 
@@ -48,16 +48,51 @@ describe("buildCounterpartPrompt", () => {
     );
   });
 
-  it("言い負かさない、体験談を作らない、材料にない事実を足さない、と指示する", () => {
+  it("自分の意見として言い切らせるが、身の上や体験談は作らせず、材料にない事実も足させない", () => {
     const prompt = buildCounterpartPrompt(base);
-    expect(prompt).toContain(
-      "言い負かすことでも、立場を変えさせることでもありません"
-    );
-    expect(prompt).toContain("体験談は作りません");
+    expect(prompt).toContain("一人称「私」で、自分の意見として話します");
+    expect(prompt).toContain("なりきるのは立場と主張だけです");
+    expect(prompt).toContain("身の上や体験談は作りません");
+    expect(prompt).toContain("実在のだれかのふりもしません");
     expect(prompt).toContain(
       "材料にない数字、日付、固有名詞、出来事を足しません"
     );
     expect(prompt).toContain("まだ決まっていません");
+    // 討論の勢いで、材料から推し量ったことを事実のように言わせない。
+    expect(prompt).toContain("そこから推し量ったことを、事実として言いません");
+  });
+
+  it("短く、前置きなしで、主張に正面から反論するよう指示する", () => {
+    const prompt = buildCounterpartPrompt(base);
+    expect(prompt).toContain("1文は40字まで、1回の返事は3〜4文まで");
+    expect(prompt).toContain(
+      "前置き、あいさつ、お礼、ほめ言葉、言われたことのくり返しは書きません"
+    );
+    expect(prompt).toContain("利用者の直前の主張に正面から答えます");
+    // 反論するのは主張で、人ではない。
+    expect(prompt).toContain("ばかにしたり、決めつけたりしません");
+    expect(prompt).toContain("責めるような問いにはしません");
+  });
+
+  it("材料に出てくる人の事情を、自分のこととして話させない", () => {
+    const prompt = buildCounterpartPrompt(base);
+    expect(prompt).toContain("あなた自身のこととして話しません");
+    expect(prompt).toContain("同じ側の人の事情として引きます");
+  });
+
+  it("区の説明や予測は、出どころを付けて出させ、計算した数字は出させない", () => {
+    const prompt = buildCounterpartPrompt(base);
+    expect(prompt).toContain(
+      "出どころを省いて、あなたが確かめた事実のように言い切りません"
+    );
+    expect(prompt).toContain("材料の数字から計算した数字");
+  });
+
+  it("相手の気持ちを尋ねる前と、役を降りる返事では、反論させない", () => {
+    for (const phase of ["mirror", "handoff"] as const) {
+      const prompt = buildCounterpartPrompt({ ...base, phase });
+      expect(prompt, phase).toContain("この返事は討論ではありません");
+    }
   });
 
   it("利用者が選んだ理由に関係する材料を、先に使うよう伝える", () => {
@@ -73,25 +108,25 @@ describe("buildCounterpartPrompt", () => {
     expect(prompt).toContain("## すでに出した材料（くり返さない）\nfor-cap");
   });
 
-  it("向こう側の気持ちを尋ねる前は、受け止めだけを書かせる", () => {
+  it("役の側の気持ちを尋ねる前は、ひとことだけを書かせる", () => {
     const prompt = buildCounterpartPrompt({ ...base, phase: "mirror" });
     expect(prompt).toContain("次の問いはサーバーが足す");
-    expect(prompt).not.toContain("## 今回の返事（やりとり）");
+    expect(prompt).not.toContain("## 今回の返事（討論のやりとり）");
   });
 
   it("役を降りる返事では、利用者が守りたいものを言葉にさせる", () => {
     const prompt = buildCounterpartPrompt({ ...base, phase: "handoff" });
-    expect(prompt).toContain("賛成する人たちが守りたいもの");
+    expect(prompt).toContain("賛成する側が守りたいもの");
     expect(prompt).toContain("あなたが守りたいのは、〜なのだと受け取りました");
   });
 
-  it("役を降りる返事では、向こう側の願いを利用者の願いとして書かせない", () => {
+  it("役を降りる返事では、役の側の願いを利用者の願いとして書かせない", () => {
     const prompt = buildCounterpartPrompt({ ...base, phase: "handoff" });
     expect(prompt).toContain("利用者自身の願いではありません");
     expect(prompt).toContain(
       "利用者の立場は「反対」、選んだ理由は「空や街並みが変わってしまう」です"
     );
-    expect(prompt).toContain("向こう側の願いを、利用者の願いとして書きません");
+    expect(prompt).toContain("相手の側の願いを、利用者の願いとして書きません");
   });
 
   it("役を変えるよう求められても、役を変えず、一言で断るよう指示する", () => {

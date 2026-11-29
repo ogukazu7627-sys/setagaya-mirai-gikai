@@ -15,7 +15,7 @@ import { type DialogueActor, useStanceDialogue } from "./use-stance-dialogue";
 
 /**
  * 立場をこえる対話の1ページ。
- * 入口 → 立場を選ぶ → 向こう側のAIと話す → 歩み寄りを探す → 1枚のカード、の順に切りかえる。
+ * 入口 → 立場を選ぶ → 逆の立場のAIと話す → 歩み寄りを探す → 1枚のカード、の順に切りかえる。
  */
 export function StanceDialoguePage({
   topic,

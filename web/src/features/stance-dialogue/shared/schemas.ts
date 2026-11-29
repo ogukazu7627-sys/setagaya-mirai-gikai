@@ -72,11 +72,18 @@ export const counterpartTurnSchema = z.object({
 });
 export type CounterpartTurn = z.infer<typeof counterpartTurnSchema>;
 
-/** 相手のAIの返事のうち、画面に出してよい長さと個数。 */
+/**
+ * 相手のAIの返事のうち、画面に出してよい長さと個数。
+ * 討論らしく短く返すよう指示していて、プロンプトに書いた字数はこれよりずっと小さい。
+ * ここは、こえたら決まった言葉に置きかえる上限。
+ * 役を降りる返事（handoff）は、相手の側の思いとの重なりと、利用者が守りたいものの言い直しを
+ * 書くので、討論のやりとりより長くてよい。
+ */
 export const COUNTERPART_LIMITS = {
-  acknowledgement: 240,
-  point: 400,
-  question: 160,
+  acknowledgement: 120,
+  point: 200,
+  question: 100,
+  handoff: 200,
   quickReply: 40,
   quickReplies: 3,
   sourceIds: 2,

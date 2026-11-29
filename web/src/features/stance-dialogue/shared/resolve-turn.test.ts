@@ -5,6 +5,7 @@ import {
   composeMirrorAsk,
   FALLBACK_ACKNOWLEDGEMENT,
   FALLBACK_QUESTION,
+  HANDOFF_FALLBACK_ACKNOWLEDGEMENT,
   HANDOFF_LINE,
   SAFETY_GUIDANCE,
 } from "./dialogue-lines";
@@ -13,7 +14,11 @@ import {
   resolveCard,
   resolveCounterpartTurn,
 } from "./resolve-turn";
-import { type CounterpartTurn, MAX_CARD_FIELD_LENGTH } from "./schemas";
+import {
+  COUNTERPART_LIMITS,
+  type CounterpartTurn,
+  MAX_CARD_FIELD_LENGTH,
+} from "./schemas";
 
 const reply: CounterpartTurn = {
   disposition: "reply",
@@ -59,9 +64,7 @@ describe("resolveCounterpartTurn：やりとり", () => {
       },
     });
     expect(turn.content).not.toContain("9割");
-    expect(turn.content).toContain(
-      "こちらの側の記録から、要旨を1つ紹介します。"
-    );
+    expect(turn.content).toContain("こちらからも、ひとつ出します。");
     expect(turn.sourceIds).toEqual(["for-cap"]);
   });
 
@@ -124,7 +127,7 @@ describe("resolveCounterpartTurn：やりとり", () => {
   });
 });
 
-describe("resolveCounterpartTurn：向こう側の気持ちを尋ねる", () => {
+describe("resolveCounterpartTurn：相手の側の気持ちを尋ねる", () => {
   it("受け止めのあとに、決まった問いを足す。AIの声と問いは使わない", () => {
     const turn = resolveCounterpartTurn({
       ...base,
@@ -210,7 +213,7 @@ describe("resolveCounterpartTurn：AIの返事が使えないとき", () => {
     expect(turn.content).toBe(
       [
         FALLBACK_ACKNOWLEDGEMENT,
-        "こちらの側の記録から、要旨を1つ紹介します。「いまの決まりでは、駅前の商業地域に高さの上限がない。140mは『これより高い建物が建たないようにする』ための上限だ、と区は説明している。」",
+        "こちらからも、ひとつ出します。「いまの決まりでは、駅前の商業地域に高さの上限がない。140mは『これより高い建物が建たないようにする』ための上限だ、と区は説明している。」",
         FALLBACK_QUESTION,
       ].join("\n\n")
     );
@@ -221,18 +224,113 @@ describe("resolveCounterpartTurn：AIの返事が使えないとき", () => {
   it("役を降りる返事を作れなくても、役を降りる言葉は出す", () => {
     const turn = resolveCounterpartTurn({ ...base, phase: "handoff" });
     expect(turn.content).toBe(
-      [FALLBACK_ACKNOWLEDGEMENT, HANDOFF_LINE].join("\n\n")
+      [HANDOFF_FALLBACK_ACKNOWLEDGEMENT, HANDOFF_LINE].join("\n\n")
     );
   });
 
-  it("長すぎる受け止めは、決まった言葉に置きかえる", () => {
+  it("上限をこえた受けは、決まった言葉に置きかえる。ちょうど上限なら使う", () => {
+    const limit = COUNTERPART_LIMITS.acknowledgement;
+    const over = resolveCounterpartTurn({
+      ...base,
+      phase: "exchange",
+      response: { ...reply, acknowledgement: "あ".repeat(limit + 1) },
+    });
+    expect(over.content.startsWith(FALLBACK_ACKNOWLEDGEMENT)).toBe(true);
+    expect(over.content).toContain(reply.point);
+
+    const just = resolveCounterpartTurn({
+      ...base,
+      phase: "exchange",
+      response: { ...reply, acknowledgement: "あ".repeat(limit) },
+    });
+    expect(just.content.startsWith("あ".repeat(limit))).toBe(true);
+  });
+
+  it("上限をこえた主張は材料の要旨に、上限をこえた問いは決まった問いに置きかえる", () => {
+    const longPoint = resolveCounterpartTurn({
+      ...base,
+      phase: "exchange",
+      response: {
+        ...reply,
+        point: "あ".repeat(COUNTERPART_LIMITS.point + 1),
+      },
+    });
+    expect(longPoint.content).toContain("こちらからも、ひとつ出します。");
+
+    const longQuestion = resolveCounterpartTurn({
+      ...base,
+      phase: "exchange",
+      response: {
+        ...reply,
+        question: "あ".repeat(COUNTERPART_LIMITS.question + 1),
+      },
+    });
+    expect(longQuestion.content).toContain(reply.point);
+    expect(longQuestion.content.endsWith(FALLBACK_QUESTION)).toBe(true);
+  });
+
+  it("役を降りる返事は、討論のやりとりより長くてもよい", () => {
+    const acknowledgement = "あ".repeat(COUNTERPART_LIMITS.acknowledgement + 1);
+    const turn = resolveCounterpartTurn({
+      ...base,
+      phase: "handoff",
+      response: { ...reply, acknowledgement, point: "", sourceIds: [] },
+    });
+    expect(turn.content).toBe([acknowledgement, HANDOFF_LINE].join("\n\n"));
+
+    const tooLong = resolveCounterpartTurn({
+      ...base,
+      phase: "handoff",
+      response: {
+        ...reply,
+        acknowledgement: "あ".repeat(COUNTERPART_LIMITS.handoff + 1),
+        point: "",
+        sourceIds: [],
+      },
+    });
+    expect(tooLong.content).toBe(
+      [HANDOFF_FALLBACK_ACKNOWLEDGEMENT, HANDOFF_LINE].join("\n\n")
+    );
+  });
+});
+
+describe("resolveCounterpartTurn：受けと、前もって見せた事実", () => {
+  it("受けが空なら、決まった言葉を足さず、反論から始める", () => {
     const turn = resolveCounterpartTurn({
       ...base,
       phase: "exchange",
-      response: { ...reply, acknowledgement: "あ".repeat(241) },
+      response: { ...reply, acknowledgement: "" },
     });
-    expect(turn.content.startsWith(FALLBACK_ACKNOWLEDGEMENT)).toBe(true);
-    expect(turn.content).toContain(reply.point);
+    expect(turn.content).toBe([reply.point, reply.question].join("\n\n"));
+  });
+
+  it("手続きのいまの状況にある日付は、材料を示さなくても受けや問いに使える", () => {
+    const turn = resolveCounterpartTurn({
+      ...base,
+      phase: "exchange",
+      response: {
+        ...reply,
+        question: "決定は2027年2月の予定です。それまでに何が要りますか？",
+      },
+    });
+    expect(turn.content).toContain("2027年2月の予定です");
+  });
+
+  it("前もって見せていない数字は、その材料を示さないと主張に使えない", () => {
+    const point = "意見書は約1,230通も届いています。";
+    const without = resolveCounterpartTurn({
+      ...base,
+      phase: "exchange",
+      response: { ...reply, point, sourceIds: ["for-cap"] },
+    });
+    expect(without.content).not.toContain("1,230通");
+
+    const cited = resolveCounterpartTurn({
+      ...base,
+      phase: "exchange",
+      response: { ...reply, point, sourceIds: ["opinions-count"] },
+    });
+    expect(cited.content).toContain(point);
   });
 });
 

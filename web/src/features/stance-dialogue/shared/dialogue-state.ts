@@ -1,8 +1,8 @@
 import type { DialogueMessage, MessagePhase, ReplyPhase } from "./types";
 
-/** 相手のAIが「向こう側の声を1つ出す」返事の回数の上限。 */
+/** 相手のAIが反論を1つ出す返事の回数の上限。 */
 export const MAX_EXCHANGE_REPLIES = 3;
-/** 「向こう側の気持ちを言葉にする」段階へ、利用者が自分から進めるまでに要る回答の数。 */
+/** 「相手の気持ちを言葉にする」段階へ、利用者が自分から進めるまでに要る回答の数。 */
 export const MIN_ANSWERS_BEFORE_MIRROR = 2;
 export const MAX_USER_MESSAGE_LENGTH = 1000;
 /**
@@ -17,7 +17,7 @@ export type DialogueAction = (typeof DIALOGUE_ACTIONS)[number];
 /**
  * 利用者がいま何をする番か。
  * - exchange: 相手のAIとやりとりする
- * - mirror: 向こう側が守りたいものを、自分の言葉で答える
+ * - mirror: 相手の側が守りたいものを、自分の言葉で答える
  * - bridge: 相手のAIは役を降りた。歩み寄れる点を選ぶ
  */
 export type DialogueStage = "exchange" | "mirror" | "bridge";
