@@ -105,6 +105,10 @@ export const routes = {
     "/public-comment/dementia-hope-plan" as const,
   publicCommentTrafficSafetyPlan: () =>
     "/public-comment/traffic-safety-plan" as const,
+  // ── 立場をこえる対話 ────────────────────────────────
+  stanceDialogueChitoseKarasuyama: () =>
+    "/dialogue/chitose-karasuyama" as const,
+
   youthDialogueEvent: () => "/events/youth-dialogue-2026-10-03" as const,
   youthDialogueEventApply: (publicToken?: string | null) =>
     publicToken

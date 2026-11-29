@@ -107,6 +107,15 @@
   --color-stance-neutral: #805f34;
   --color-stance-neutral-badge-bg: #f7e8db;
 
+  /* Stance dialogue: 賛成側と反対側を、良し悪しの印象がつかない2色で見分ける。
+     どちらも白背景でコントラスト比 4.5:1 以上。bridge はまとめ役の色。 */
+  --color-dialogue-for: #0f6e6e;
+  --color-dialogue-for-bg: #e6f4f3;
+  --color-dialogue-against: #9a4f1d;
+  --color-dialogue-against-bg: #fbefe4;
+  --color-dialogue-bridge: #5b4b8a;
+  --color-dialogue-bridge-bg: #f0edf8;
+
   /* Reaction */
   --color-mirai-reaction-active: #dd425f;
   --color-mirai-reaction-inactive: var(--color-mirai-text-muted);

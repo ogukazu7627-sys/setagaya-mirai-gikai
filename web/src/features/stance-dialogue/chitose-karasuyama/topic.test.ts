@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import { findUngroundedNumbers, materialText } from "../shared/grounding";
+import { SIDES, STANCES } from "../shared/types";
+import { CHITOSE_KARASUYAMA_TOPIC as topic } from "./topic";
+
+const materialIds = topic.materials.map((material) => material.id);
+
+describe("千歳烏山の対話の材料", () => {
+  it("材料・理由・折衷の種のIDが重複していない", () => {
+    for (const ids of [
+      materialIds,
+      topic.reasons.map((reason) => reason.id),
+      topic.seeds.map((seed) => seed.id),
+    ])
+      expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("すべての材料に、出どころが書いてある", () => {
+    for (const material of topic.materials) {
+      expect(material.sourceLabel.length, material.id).toBeGreaterThan(5);
+      expect(material.summary.length, material.id).toBeGreaterThan(10);
+    }
+  });
+
+  it("区の資料へのリンクは、区の公式サイトだけを指す", () => {
+    for (const material of topic.materials) {
+      if (material.sourceUrl)
+        expect(material.sourceUrl, material.id).toMatch(
+          /^https:\/\/www\.city\.setagaya\.lg\.jp\//
+        );
+    }
+    for (const exit of topic.exits)
+      expect(exit.url).toMatch(/^https:\/\/www\.city\.setagaya\.lg\.jp\//);
+  });
+
+  it("賛成側と反対側の声の数に、大きな差がない", () => {
+    const count = (side: string) =>
+      topic.materials.filter((material) => material.side === side).length;
+    expect(Math.abs(count("for") - count("against"))).toBeLessThanOrEqual(2);
+    expect(count("for")).toBeGreaterThanOrEqual(8);
+    expect(count("against")).toBeGreaterThanOrEqual(8);
+  });
+
+  it("要旨に出てくる数字は、原文か出どころの表記にもある（原文がある材料）", () => {
+    for (const material of topic.materials) {
+      if (!material.quote) continue;
+      expect(
+        findUngroundedNumbers(material.summary, [
+          material.quote,
+          material.sourceLabel,
+        ]),
+        material.id
+      ).toEqual([]);
+    }
+  });
+
+  it("声の数の断り書きは、割合を示す実在の材料を出どころにしている", () => {
+    expect(materialIds).toContain(topic.balanceNote.materialId);
+    expect(topic.balanceNote.text.length).toBeGreaterThan(10);
+  });
+
+  it("入口の前提は、実在する材料を出どころにしている", () => {
+    for (const item of topic.premise) {
+      const material = topic.materials.find(
+        (candidate) => candidate.id === item.materialId
+      );
+      expect(material, item.materialId).toBeDefined();
+      if (material)
+        expect(
+          findUngroundedNumbers(item.text, [materialText(material)]),
+          item.materialId
+        ).toEqual([]);
+    }
+  });
+
+  it("どの立場にも呼び名があり、どちらの側にも理由が5つ以上ある", () => {
+    for (const stance of STANCES)
+      expect(topic.stanceLabels[stance].length).toBeGreaterThan(0);
+    for (const side of SIDES)
+      expect(
+        topic.reasons.filter((reason) => reason.side === side).length
+      ).toBeGreaterThanOrEqual(5);
+  });
+
+  it("理由ごとの最初の材料は、反対の側のAIが使えるものになっている", () => {
+    for (const reason of topic.reasons) {
+      expect(reason.counterMaterialIds.length, reason.id).toBeGreaterThan(0);
+      for (const id of reason.counterMaterialIds) {
+        const material = topic.materials.find((item) => item.id === id);
+        expect(material, `${reason.id} → ${id}`).toBeDefined();
+        expect(material?.side, `${reason.id} → ${id}`).not.toBe(reason.side);
+      }
+    }
+  });
+
+  it("折衷の種は、両方の側に何を残すかと、残る課題を書いている", () => {
+    expect(topic.seeds.length).toBeGreaterThanOrEqual(5);
+    for (const seed of topic.seeds) {
+      expect(seed.keepsFor.length, seed.id).toBeGreaterThan(5);
+      expect(seed.keepsAgainst.length, seed.id).toBeGreaterThan(5);
+      expect(seed.openIssue.length, seed.id).toBeGreaterThan(5);
+      expect(seed.materialIds.length, seed.id).toBeGreaterThan(0);
+      for (const id of seed.materialIds)
+        expect(materialIds, `${seed.id} → ${id}`).toContain(id);
+    }
+  });
+
+  it("折衷の種に出てくる数字は、根拠にした材料にもある", () => {
+    for (const seed of topic.seeds) {
+      const ground = topic.materials
+        .filter((material) => seed.materialIds.includes(material.id))
+        .map(materialText);
+      expect(
+        findUngroundedNumbers(
+          [seed.title, seed.detail, seed.openIssue].join("\n"),
+          ground
+        ),
+        seed.id
+      ).toEqual([]);
+    }
+  });
+});

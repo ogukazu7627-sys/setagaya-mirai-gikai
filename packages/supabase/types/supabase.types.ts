@@ -3587,6 +3587,142 @@ export type Database = {
           },
         ]
       }
+      stance_dialogue_messages: {
+        Row: {
+          content: string
+          created_at: string
+          id: string
+          phase: string
+          quick_replies: string[]
+          request_id: string
+          role: string
+          session_id: string
+          source_ids: string[]
+          turn_index: number
+        }
+        Insert: {
+          content: string
+          created_at?: string
+          id?: string
+          phase: string
+          quick_replies?: string[]
+          request_id: string
+          role: string
+          session_id: string
+          source_ids?: string[]
+          turn_index: number
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          id?: string
+          phase?: string
+          quick_replies?: string[]
+          request_id?: string
+          role?: string
+          session_id?: string
+          source_ids?: string[]
+          turn_index?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "stance_dialogue_messages_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "stance_dialogue_sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      stance_dialogue_outcomes: {
+        Row: {
+          ai_card: Json
+          bridge_choice: string
+          created_at: string
+          final_card: Json | null
+          generation_count: number
+          note: string
+          seed_ids: string[]
+          session_id: string
+          stance_after: string | null
+          updated_at: string
+        }
+        Insert: {
+          ai_card: Json
+          bridge_choice: string
+          created_at?: string
+          final_card?: Json | null
+          generation_count?: number
+          note?: string
+          seed_ids?: string[]
+          session_id: string
+          stance_after?: string | null
+          updated_at?: string
+        }
+        Update: {
+          ai_card?: Json
+          bridge_choice?: string
+          created_at?: string
+          final_card?: Json | null
+          generation_count?: number
+          note?: string
+          seed_ids?: string[]
+          session_id?: string
+          stance_after?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "stance_dialogue_outcomes_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: true
+            referencedRelation: "stance_dialogue_sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      stance_dialogue_sessions: {
+        Row: {
+          abandoned_at: string | null
+          completed_at: string | null
+          consent_version: string
+          consented_at: string
+          created_at: string
+          id: string
+          initial_stance: string
+          reason_ids: string[]
+          topic_slug: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          abandoned_at?: string | null
+          completed_at?: string | null
+          consent_version: string
+          consented_at: string
+          created_at?: string
+          id?: string
+          initial_stance: string
+          reason_ids?: string[]
+          topic_slug: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          abandoned_at?: string | null
+          completed_at?: string | null
+          consent_version?: string
+          consented_at?: string
+          created_at?: string
+          id?: string
+          initial_stance?: string
+          reason_ids?: string[]
+          topic_slug?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never

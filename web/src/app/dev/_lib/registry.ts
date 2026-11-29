@@ -60,4 +60,15 @@ export const previewRegistry: PreviewGroup[] = [
       },
     ],
   },
+  {
+    name: "Stance Dialogue",
+    items: [
+      {
+        path: "/dev/features/stance-dialogue",
+        label: "StanceDialoguePage",
+        description:
+          "立場をこえる対話の全体の流れ（AIとDBを使わない見本。返事は材料の要旨）",
+      },
+    ],
+  },
 ];
