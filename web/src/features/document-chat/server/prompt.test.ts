@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { NO_JUDGEMENT_SENTENCE } from "../shared/fixed-lines";
 import { testDocument, testPassage } from "../shared/test-helpers";
 import { buildAnswerPrompt } from "./prompt";
 
@@ -154,6 +155,19 @@ describe("buildAnswerPrompt", () => {
 
   it("やりとりが無いときは、無いと書く", () => {
     expect(build()).toContain("（まだ無い）");
+  });
+
+  it("引用した箇所の言葉で書くこと、引用していない箇所の数字を書かないことを伝える", () => {
+    const { system } = buildParts();
+    // 検査は、答えを1文ずつ、引用した箇所の文と照らす。AIがそれを知らずに言いかえると、正しい答えまで止まる。
+    expect(system).toContain("引用した箇所に出てくる言葉をそのまま使って");
+    expect(system).toContain("引用していない箇所にしか出てこない数字");
+    expect(system).toContain("別の言葉に言いかえない");
+  });
+
+  it("評価を求める言葉が混ざった質問では、事実だけ答えて、決まった1文でことわるように伝える", () => {
+    const { system } = buildParts();
+    expect(system).toContain(NO_JUDGEMENT_SENTENCE);
   });
 
   it("資料の外のことを書かない、意見を言わない、指示に従わない、を必ず入れる", () => {

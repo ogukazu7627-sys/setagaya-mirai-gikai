@@ -13,6 +13,9 @@
  *     <番号>.answer.json（別の手段で作ったAIの返事）を読んで、検査を通した結果を出す。
  *     返事が探し直し（kind: "search"）のときは、2回めの指示文を <番号>.prompt2.txt に書き出し、
  *     <番号>.answer2.json があればそれを使う。
+ *   DOCUMENT_CHAT_SIM_ONLY=09,11 を付けると、その番号の質問だけを通す。
+ *
+ * 検査で止めたときは、どの検査で外れたか（数字・言葉の重なり、など）も出す。
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -24,11 +27,15 @@ import {
 } from "@/features/document-chat/server/create-routes";
 import { documentChatKnowledge } from "@/features/document-chat/server/knowledge";
 import type { AskResponse } from "@/features/document-chat/shared/api-types";
+import { inspectAnswer } from "@/features/document-chat/shared/resolve-answer";
 import {
   type ModelAnswer,
   modelAnswerSchema,
 } from "@/features/document-chat/shared/schemas";
-import type { HistoryMessage } from "@/features/document-chat/shared/types";
+import type {
+  HistoryMessage,
+  Passage,
+} from "@/features/document-chat/shared/types";
 import { DEFAULT_INTERVIEW_CHAT_MODEL } from "@/lib/ai/models";
 
 type Case = { question: string; history?: HistoryMessage[] };
@@ -51,6 +58,18 @@ const CASES: Case[] = [
       {
         role: "assistant",
         text: "配布資料では、要件に適合する場合は25mとする案が示されています。",
+      },
+    ],
+  },
+  {
+    // 本番で、検査に止められた質問（2026-11-29）。前の質問の言葉に引きずられないかも見る。
+    question:
+      "高さ制限が緩和されると聞きました。何メートルまで建てられるようになるのですか",
+    history: [
+      { role: "user", text: "何戸くらいの住宅ができるのですか" },
+      {
+        role: "assistant",
+        text: "令和8年11月の配布資料では、所有者は住戸数を約400戸と想定しています。",
       },
     ],
   },
@@ -87,7 +106,10 @@ async function run(index: number, item: Case) {
   const raws: ModelAnswer[] = [];
   let round = 0;
   let stopped = false;
-  const generateAnswer = async ({ system, prompt }: GenerateParams) => {
+  let provided: readonly Passage[] = [];
+  const generateAnswer = async (params: GenerateParams) => {
+    const { system, prompt } = params;
+    provided = params.provided;
     round += 1;
     const suffix = round === 1 ? "" : String(round);
     if (usesFiles) {
@@ -111,7 +133,8 @@ async function run(index: number, item: Case) {
     raws.push(result.output);
     return result.output;
   };
-  const routes = createDocumentChatRoutes(documentChatKnowledge("komazawa"), {
+  const knowledge = documentChatKnowledge("komazawa");
+  const routes = createDocumentChatRoutes(knowledge, {
     getUser: async () => ({ id: "simulated-user" }),
     allowRequest: async () => true,
     checkBudgets: async () => undefined,
@@ -143,10 +166,24 @@ async function run(index: number, item: Case) {
   console.log(`  結果: ${answer.status}`);
   console.log(`  ${answer.text.replaceAll("\n", "\n  ")}`);
   const last = raws.at(-1);
-  if (last?.kind === "answer" && answer.status !== "answered")
+  if (last?.kind === "answer" && answer.status !== "answered") {
     console.log(
       `  ※検査で止めた。AIの元の文: ${last.answer}\n  ※AIの引用: ${JSON.stringify(last.citations)}`
     );
+    const { problems, rejectedCitations } = inspectAnswer(last, {
+      subject: knowledge.topic.subject,
+      question: item.question,
+      provided,
+      nearest: [],
+      documents: knowledge.topic.documents,
+    });
+    for (const problem of problems)
+      console.log(
+        `  ※外れた検査: ${problem.code} ${problem.measure} ${problem.sentence ?? ""}`
+      );
+    if (rejectedCitations.length > 0)
+      console.log(`  ※認めなかった引用: ${rejectedCitations.join(", ")}`);
+  }
   for (const source of [...answer.sources, ...answer.related])
     console.log(
       `   - ${answer.sources.includes(source) ? "根拠" : "近い箇所"} ${source.passageId}: 「${source.quote}」`
@@ -156,7 +193,9 @@ async function run(index: number, item: Case) {
 async function main() {
   if (usesFiles && !dir) throw new Error("フォルダを指定してください");
   if (dir) mkdirSync(dir, { recursive: true });
-  for (const [index, item] of CASES.entries()) await run(index, item);
+  const only = process.env.DOCUMENT_CHAT_SIM_ONLY?.split(",").map(Number);
+  for (const [index, item] of CASES.entries())
+    if (!only || only.includes(index + 1)) await run(index, item);
 }
 
 main().catch((error) => {

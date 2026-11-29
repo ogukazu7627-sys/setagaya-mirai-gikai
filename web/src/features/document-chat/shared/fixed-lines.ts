@@ -15,6 +15,13 @@ export const GENERATION_FAILED_LINE =
 export const NO_OPINION_LINE =
   "このAIは、賛成・反対や良し悪しの考え、これからどうなるかの予想は言いません。資料に書かれている「区の説明」「所有者の説明」「参加者の意見」を、出どころつきでお伝えすることはできます。";
 
+/**
+ * 事実をたずねる質問に、評価や予想を求める言葉（「大丈夫ですか」など）が混ざっていたときに、
+ * AIが答えの中に入れる1文。事実の部分は答え、評価の部分はこの文でことわる。
+ */
+export const NO_JUDGEMENT_SENTENCE =
+  "大丈夫かどうか、良いか悪いかの判断は、このAIではお答えしていません。";
+
 export function outOfScopeLine(subject: string) {
   return `このAIがお答えできるのは、${subject}について、区の公式資料に書かれていることだけです。`;
 }

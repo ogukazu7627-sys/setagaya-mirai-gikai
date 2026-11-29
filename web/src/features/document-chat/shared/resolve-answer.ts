@@ -1,5 +1,6 @@
 import {
   GENERATION_FAILED_LINE,
+  NO_JUDGEMENT_SENTENCE,
   NO_OPINION_LINE,
   NOT_FOUND_LINE,
   NOTHING_RELATED_LINE,
@@ -26,7 +27,7 @@ import type {
  * AIの返事を、画面に出してよい答えに組み立てる。
  *
  * AIの文をそのまま信じない。次のことを機械で確かめ、ひとつでも外れたら答えを出さず、
- * 資料の文そのもの（近い箇所）を見せる。
+ * 資料の文そのもの（AIが根拠に選んだ箇所と、質問に近い箇所）を見せる。
  * 1. 引用が、AIに渡した箇所に、そのままの文字である（否定の手前で切った引用は認めない）
  * 2. 答えの中の数字・日付が、引用した箇所にある（質問に書かれた数字は根拠にしない）
  * 3. 答えの言葉が、引用した箇所の言葉と重なっている（引用と関係のない話を止める）
@@ -162,26 +163,58 @@ export function quoteInFullSentence(
   return tail.trim() ? `${shown}…` : shown;
 }
 
-/** AIが示した引用のうち、渡した箇所にそのままの文字であるものだけを残す。 */
-export function verifyCitations(
+/** 引用を認めなかった理由。 */
+export type CitationRejection =
+  | "unknown_id"
+  | "too_short"
+  | "too_long"
+  | "not_in_passage"
+  | "editorial_note"
+  | "cut_before_negation";
+
+/**
+ * AIが示した引用を、渡した箇所の文と照らす。
+ * そのままの文字であるものだけを残し、認めなかったものは理由を返す。
+ */
+export function inspectCitations(
   citations: ModelAnswer["citations"],
   provided: readonly Passage[]
-): AnswerSource[] {
+): { verified: AnswerSource[]; rejected: CitationRejection[] } {
   const byId = new Map(provided.map((passage) => [passage.id, passage]));
   const seen = new Set<string>();
   const verified: AnswerSource[] = [];
+  const rejected: CitationRejection[] = [];
   for (const citation of citations) {
+    if (verified.length >= ANSWER_LIMITS.sources) break;
     const passage = byId.get(citation.passageId.trim());
-    if (!passage) continue;
-    const length = normalizeForMatch(citation.quote).length;
-    if (length < ANSWER_LIMITS.quoteMin || length > ANSWER_LIMITS.quoteMax)
+    if (!passage) {
+      rejected.push("unknown_id");
       continue;
+    }
+    const length = normalizeForMatch(citation.quote).length;
+    if (length < ANSWER_LIMITS.quoteMin) {
+      rejected.push("too_short");
+      continue;
+    }
+    if (length > ANSWER_LIMITS.quoteMax) {
+      rejected.push("too_long");
+      continue;
+    }
     const span = findQuoteSpan(passage.text, citation.quote);
-    if (!span) continue;
+    if (!span) {
+      rejected.push("not_in_passage");
+      continue;
+    }
     // 〔 〕は、文字に起こすときに付けた注記。資料の文ではないので、引用にしない。
-    if (/[〔〕]/.test(passage.text.slice(span.start, span.end))) continue;
+    if (/[〔〕]/.test(passage.text.slice(span.start, span.end))) {
+      rejected.push("editorial_note");
+      continue;
+    }
     const quote = quoteInFullSentence(passage.text, span);
-    if (!quote) continue;
+    if (!quote) {
+      rejected.push("cut_before_negation");
+      continue;
+    }
     const key = `${passage.id}\n${quote}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -193,9 +226,16 @@ export function verifyCitations(
       context: passage.context,
       fromImage: passage.fromImage,
     });
-    if (verified.length >= ANSWER_LIMITS.sources) break;
   }
-  return verified;
+  return { verified, rejected };
+}
+
+/** AIが示した引用のうち、渡した箇所にそのままの文字であるものだけを残す。 */
+export function verifyCitations(
+  citations: ModelAnswer["citations"],
+  provided: readonly Passage[]
+): AnswerSource[] {
+  return inspectCitations(citations, provided).verified;
 }
 
 type Cited = { passage: Passage; doc?: SourceDocument };
@@ -252,39 +292,107 @@ function attributesOthersToWard(
 
 const LINK = /https?:\/\/|www\.|[a-z0-9-]+\.(?:com|jp|org|net|info|io|co)\b/i;
 
-/** 答えの文が、引用した箇所で裏づけられているか（数字・日付・言葉の重なり）。 */
-function isGrounded(
+/** 答えを出さなかった理由（外れた検査の名前）。ログ・API の返事・試しの道具で使う。画面には出さない。 */
+export type AnswerProblemCode =
+  | "empty"
+  | "too_long"
+  | "link"
+  | "no_citation"
+  | "absence_claim"
+  | "ward_attribution"
+  | "number"
+  | "date"
+  | "sentence_overlap"
+  | "answer_overlap";
+
+export type AnswerProblem = {
+  code: AnswerProblemCode;
+  /** 外れ方の大きさ（「4/10」「2件」など）。答えの中身はふくまない。 */
+  measure: string;
+  /** 外れた文や数字。答えの中身をふくむので、試しの道具でだけ使う（返事やログには出さない）。 */
+  sentence?: string;
+};
+
+const NO_JUDGEMENT = normalizeForMatch(NO_JUDGEMENT_SENTENCE);
+
+/**
+ * 評価を求められた部分をことわる、決まった1文か。
+ * 資料の言葉ではないが、事実を何も言っていないので、資料と照らさない。
+ * 一字でも違えば認めない（「〜したことの判断は、お答えできません」のように、
+ * ことわる文に見せかけて資料に無い話を入れられないようにするため）。
+ */
+function isNoJudgementSentence(sentence: string) {
+  return normalizeForMatch(sentence) === NO_JUDGEMENT;
+}
+
+/** 答えの文のうち、引用した箇所で裏づけられない所（数字・日付・言葉の重なり）。 */
+function groundingProblems(
   sentences: readonly string[],
   cited: readonly Cited[],
   question: string
-) {
+): AnswerProblem[] {
   const base = groundingTexts(cited);
+  const problems: AnswerProblem[] = [];
   let total = 0;
   let covered = 0;
   for (const sentence of sentences) {
+    if (isNoJudgementSentence(sentence)) continue;
     // 「〜は、今回探した箇所には見当たりませんでした」と言うときだけ、質問の言葉と数字を使ってよい。
     // それ以外の文で質問の数字を認めると、利用者が書いた数字を、資料の数字のように言い直せてしまう。
     const ground = isScopedAbsence(sentence) ? [...base, question] : base;
-    if (
-      findUngroundedNumbers(sentence, ground).length > 0 ||
-      findUngroundedKanjiNumbers(sentence, ground).length > 0 ||
-      findUngroundedDates(sentence, ground).length > 0
-    )
-      return false;
+    const numbers = [
+      ...findUngroundedNumbers(sentence, ground),
+      ...findUngroundedKanjiNumbers(sentence, ground),
+    ];
+    if (numbers.length > 0)
+      problems.push({
+        code: "number",
+        measure: `${numbers.length}件`,
+        sentence: `${numbers.join("・")}｜${sentence}`,
+      });
+    const dates = findUngroundedDates(sentence, ground);
+    if (dates.length > 0)
+      problems.push({
+        code: "date",
+        measure: `${dates.length}件`,
+        sentence: `${dates.join("・")}｜${sentence}`,
+      });
     const overlap = termOverlap(sentence, ground);
     if (
       overlap.total >= ANSWER_LIMITS.overlapMinPairs &&
       overlap.covered / overlap.total < ANSWER_LIMITS.sentenceOverlap
     )
-      return false;
+      problems.push({
+        code: "sentence_overlap",
+        measure: `${overlap.covered}/${overlap.total}`,
+        sentence,
+      });
     total += overlap.total;
     covered += overlap.covered;
   }
-  return total === 0 || covered / total >= ANSWER_LIMITS.answerOverlap;
+  if (total > 0 && covered / total < ANSWER_LIMITS.answerOverlap)
+    problems.push({ code: "answer_overlap", measure: `${covered}/${total}` });
+  return problems;
 }
 
-function withheld(context: ResolveContext, line = WITHHELD_LINE): ChatAnswer {
-  const related = relatedSources(context.nearest);
+/**
+ * 答えを出さないときに見せる箇所。
+ * AIが根拠に選んだ資料の文（そのままの文字だと確かめたもの）があれば、それを先にする。
+ * 質問への答えが書かれている所を、言葉の近さだけで選ぶより、当てやすいため。見せるのは資料の文だけ。
+ */
+function withheld(
+  context: ResolveContext,
+  line = WITHHELD_LINE,
+  cited: readonly AnswerSource[] = []
+): ChatAnswer {
+  const citedIds = new Set(cited.map((source) => source.passageId));
+  const near = relatedSources(
+    context.nearest.filter((passage) => !citedIds.has(passage.id))
+  );
+  const related = [...cited, ...near].slice(
+    0,
+    Math.max(ANSWER_LIMITS.related, cited.length)
+  );
   return {
     status: "withheld",
     text: related.length > 0 ? line : NOTHING_RELATED_LINE,
@@ -298,46 +406,113 @@ export function resolveGenerationFailure(context: ResolveContext): ChatAnswer {
   return withheld(context, GENERATION_FAILED_LINE);
 }
 
-export function resolveAnswer(
+export type AnswerInspection = {
+  /** そのままの文字だと確かめた引用。 */
+  sources: AnswerSource[];
+  /** 外れた検査。空なら、画面に出してよい。 */
+  problems: AnswerProblem[];
+  /** 認めなかった引用の理由。 */
+  rejectedCitations: CitationRejection[];
+};
+
+/** AIの答えを、引用した箇所と照らして確かめる。 */
+export function inspectAnswer(
   model: ModelAnswer,
   context: ResolveContext
-): ChatAnswer {
+): AnswerInspection {
+  const text = model.answer.trim();
+  const { verified: sources, rejected: rejectedCitations } = inspectCitations(
+    model.citations,
+    context.provided
+  );
+  const cited = citedPassages(sources, context);
+  const sentences = splitSentences(text);
+  const problems: AnswerProblem[] = [];
+  if (text.length === 0) problems.push({ code: "empty", measure: "" });
+  if (text.length > ANSWER_LIMITS.text)
+    problems.push({ code: "too_long", measure: `${text.length}字` });
+  if (LINK.test(text)) problems.push({ code: "link", measure: "" });
+  if (sources.length === 0)
+    problems.push({
+      code: "no_citation",
+      measure: `0/${model.citations.length}`,
+    });
+  for (const sentence of sentences.filter(claimsAbsence))
+    problems.push({ code: "absence_claim", measure: "", sentence });
+  if (attributesOthersToWard(sentences, cited))
+    problems.push({ code: "ward_attribution", measure: "" });
+  problems.push(...groundingProblems(sentences, cited, context.question));
+  return { sources, problems, rejectedCitations };
+}
+
+/**
+ * どの検査で外れたかを、答えの中身をふくまない短い言葉にする（「sentence_overlap 4/10」など）。
+ * 本番でどの検査が効きすぎているかを見るためのもの。
+ */
+export function describeInspection(inspection: AnswerInspection): string[] {
+  return [
+    ...inspection.problems.map((problem) =>
+      [problem.code, problem.measure].filter(Boolean).join(" ")
+    ),
+    ...inspection.rejectedCitations.map((reason) => `citation ${reason}`),
+  ];
+}
+
+export type ResolvedAnswer = {
+  answer: ChatAnswer;
+  /** 検査で止めたときの、外れた検査の一覧（中身はふくまない）。止めていなければ空。 */
+  diagnostics: string[];
+};
+
+/** AIの返事を、画面に出してよい答えにする。検査で止めたときは、どの検査で外れたかも返す。 */
+export function resolveAnswerWithDiagnostics(
+  model: ModelAnswer,
+  context: ResolveContext
+): ResolvedAnswer {
+  const fixed = (answer: ChatAnswer): ResolvedAnswer => ({
+    answer,
+    diagnostics: [],
+  });
   if (model.kind === "out_of_scope")
-    return {
+    return fixed({
       status: "out_of_scope",
       text: outOfScopeLine(context.subject),
       sources: [],
       related: [],
-    };
+    });
   if (model.kind === "no_opinion")
-    return {
+    return fixed({
       status: "no_opinion",
       text: NO_OPINION_LINE,
       sources: [],
       related: [],
-    };
+    });
   // 探し直しを2回たのまれたときも、見つからなかったものとして扱う。
   if (model.kind === "not_found" || model.kind === "search")
-    return {
+    return fixed({
       status: "not_found",
       text: NOT_FOUND_LINE,
       sources: [],
       related: relatedSources(context.nearest),
-    };
+    });
 
-  const text = model.answer.trim();
-  const sources = verifyCitations(model.citations, context.provided);
-  const cited = citedPassages(sources, context);
-  const sentences = splitSentences(text);
-  if (
-    text.length === 0 ||
-    text.length > ANSWER_LIMITS.text ||
-    LINK.test(text) ||
-    sources.length === 0 ||
-    sentences.some(claimsAbsence) ||
-    attributesOthersToWard(sentences, cited) ||
-    !isGrounded(sentences, cited, context.question)
-  )
-    return withheld(context);
-  return { status: "answered", text, sources, related: [] };
+  const inspection = inspectAnswer(model, context);
+  if (inspection.problems.length > 0)
+    return {
+      answer: withheld(context, WITHHELD_LINE, inspection.sources),
+      diagnostics: describeInspection(inspection),
+    };
+  return fixed({
+    status: "answered",
+    text: model.answer.trim(),
+    sources: inspection.sources,
+    related: [],
+  });
+}
+
+export function resolveAnswer(
+  model: ModelAnswer,
+  context: ResolveContext
+): ChatAnswer {
+  return resolveAnswerWithDiagnostics(model, context).answer;
 }

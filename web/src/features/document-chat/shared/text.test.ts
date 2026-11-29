@@ -51,6 +51,23 @@ describe("containsQuote", () => {
     ).toBe(true);
   });
 
+  it("表の区切り（|）を落とした引用も、文字が同じなら認める", () => {
+    const row =
+      "絶対高さ制限 | 【維持】現在の制限のまま（10m） | 【要件付き緩和】7つの要件に適合する場合は25m";
+    expect(
+      containsQuote(
+        row,
+        "現在の制限のまま（10m）【要件付き緩和】7つの要件に適合する場合は25m"
+      )
+    ).toBe(true);
+    expect(
+      containsQuote(
+        row,
+        "現在の制限のまま（10m）｜7つの要件に適合する場合は20m"
+      )
+    ).toBe(false);
+  });
+
   it("数字がちがう引用は認めない", () => {
     expect(containsQuote(passage, "壁面の位置の制限を2.5mから10mに強化")).toBe(
       false
