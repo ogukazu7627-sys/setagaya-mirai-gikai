@@ -1,8 +1,13 @@
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { z } from "zod";
-import type { Column } from "../types";
-import { collectColumnBillIds } from "./column-bill-links";
+import type { Column, ColumnBlock } from "../types";
+import {
+  collectBlockBillIds,
+  countColumnCharacters,
+} from "./build-column-document";
+import { isColumnImageFileName } from "./column-links";
+import { parseColumnBlocks } from "./parse-column-blocks";
 
 const FRONTMATTER_PATTERN = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/u;
 const FRONTMATTER_FIELD_PATTERN = /^([A-Za-z_][\w-]*):[ \t]*(.*)$/u;
@@ -14,6 +19,8 @@ const LEADING_TITLE_PATTERN = /^#[ \t]+\S/u;
 /** 署名の行で、作者名のあとに続いてよいもの（空白と日付だけ） */
 const BYLINE_REST_PATTERN = /^[\s　]*(?:\d{4}年\d{1,2}月\d{1,2}日)?[\s　]*$/u;
 const DESCRIPTION_MAX_LENGTH = 120;
+/** 読むのにかかる時間の目安。1分に読む文字の数 */
+const CHARACTERS_PER_MINUTE = 500;
 
 /** YYYY-MM-DD の形で、実在する日付か（2026-13-45 のような値をはじく） */
 function isRealDate(value: string): boolean {
@@ -34,6 +41,10 @@ const frontmatterSchema = z.object({
   created: dateSchema,
   updated: dateSchema,
   description: z.string().min(1).optional(),
+  eyecatch: z.string().refine(isColumnImageFileName).optional(),
+  eyecatchAlt: z.string().min(1).optional(),
+  eyecatchCaption: z.string().min(1).optional(),
+  quoteHeadingLabel: z.string().min(1).optional(),
 });
 
 function unquote(value: string): string {
@@ -177,6 +188,34 @@ export function buildColumnDescription(
 }
 
 /**
+ * 読む文字の数から、読むのにかかるおよその分数を出す（1分に満たなくても1分）。
+ */
+export function estimateReadingMinutes(characterCount: number): number {
+  return Math.max(1, Math.round(characterCount / CHARACTERS_PER_MINUTE));
+}
+
+/** 部品をとばして、最初に出てくる段落から説明をつくる */
+function describeBlocks(blocks: readonly ColumnBlock[]): string {
+  for (const block of blocks) {
+    const description =
+      block.type === "markdown" ? buildColumnDescription(block.markdown) : "";
+    if (description) {
+      return description;
+    }
+  }
+  return "";
+}
+
+function parseBlocksOf(slug: string, body: string): ColumnBlock[] {
+  try {
+    return parseColumnBlocks(body);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`読みもの「${slug}」の本文を読めません: ${reason}`);
+  }
+}
+
+/**
  * 読みものの Markdown ファイル1本を、ページで使う形に直す。
  * フロントマターに必要な項目がなければエラーにする（ビルドとテストで気づける）。
  */
@@ -193,10 +232,18 @@ export function parseColumnSource(slug: string, source: string): Column {
   }
 
   const { title, author, created, updated, description } = frontmatter.data;
+  const { eyecatch, eyecatchAlt, eyecatchCaption } = frontmatter.data;
+  if (eyecatch && !eyecatchAlt) {
+    throw new Error(
+      `読みもの「${slug}」のフロントマターを読めません: eyecatchAlt（見出し画像の説明）`
+    );
+  }
+
   const body = stripLeadingTitleAndByline(
     stripAuthorNotes(rawBody),
     author
   ).trim();
+  const blocks = parseBlocksOf(slug, body);
 
   return {
     slug,
@@ -204,8 +251,18 @@ export function parseColumnSource(slug: string, source: string): Column {
     author,
     created,
     updated,
-    description: description ?? buildColumnDescription(body),
-    body,
-    billIds: collectColumnBillIds(body),
+    description: description ?? describeBlocks(blocks),
+    eyecatch:
+      eyecatch && eyecatchAlt
+        ? {
+            fileName: eyecatch,
+            alt: eyecatchAlt,
+            caption: eyecatchCaption ?? "",
+          }
+        : null,
+    quoteHeadingLabel: frontmatter.data.quoteHeadingLabel ?? null,
+    blocks,
+    billIds: collectBlockBillIds(blocks),
+    readingMinutes: estimateReadingMinutes(countColumnCharacters(blocks)),
   };
 }

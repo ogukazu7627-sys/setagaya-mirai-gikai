@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildColumnDescription,
+  estimateReadingMinutes,
   parseColumnSource,
   splitColumnFrontmatter,
   stripAuthorNotes,
@@ -169,6 +170,117 @@ describe("buildColumnDescription", () => {
   });
 });
 
+describe("estimateReadingMinutes", () => {
+  it("500字を1分として、四捨五入した分数を返す", () => {
+    expect(estimateReadingMinutes(6175)).toBe(12);
+    expect(estimateReadingMinutes(6250)).toBe(13);
+  });
+
+  it("短い記事でも、1分より小さくしない", () => {
+    expect(estimateReadingMinutes(0)).toBe(1);
+    expect(estimateReadingMinutes(120)).toBe(1);
+  });
+});
+
+describe("parseColumnSource（見出し画像と部品）", () => {
+  const source = `---
+title: 題名
+author: ${AUTHOR}
+created: 2026-11-29
+updated: 2026-11-29
+eyecatch: eyecatch.jpg
+eyecatchAlt: "光る枠で描かれた高い建物"
+eyecatchCaption: "動画の一場面です。"
+quoteHeadingLabel: "動画に届いたコメントから"
+---
+
+:::summary 先に、いまの状況
+1. **計画は、まだ決まっていません。** いまの時点の話です。
+:::
+
+本文の最初の段落です。
+
+:::cards くわしく読む
+- [委員会の記事](${PUBLISHED_BILL_URL})｜委員会の報告｜案内
+:::
+`;
+
+  it("見出し画像と、ふきだしの札を読む", () => {
+    const column = parseColumnSource("with-eyecatch", source);
+
+    expect(column.eyecatch).toEqual({
+      fileName: "eyecatch.jpg",
+      alt: "光る枠で描かれた高い建物",
+      caption: "動画の一場面です。",
+    });
+    expect(column.quoteHeadingLabel).toBe("動画に届いたコメントから");
+  });
+
+  it("本文を部品に分け、カードのリンク先も集める", () => {
+    const column = parseColumnSource("with-eyecatch", source);
+
+    expect(column.blocks.map((block) => block.type)).toEqual([
+      "summary",
+      "markdown",
+      "cards",
+    ]);
+    expect(column.billIds).toEqual(["5877295e-96f6-44fa-a39e-ba1b150a05e5"]);
+    expect(column.readingMinutes).toBe(1);
+  });
+
+  it("説明は、部品をとばして最初の段落から作る", () => {
+    expect(parseColumnSource("with-eyecatch", source).description).toBe(
+      "本文の最初の段落です。"
+    );
+  });
+
+  it("最初の Markdown が見出しだけなら、その先の段落から説明を作る", () => {
+    const column = parseColumnSource(
+      "heading-first",
+      `---\ntitle: 題名\nauthor: ${AUTHOR}\ncreated: 2026-11-29\nupdated: 2026-11-29\n---\n## はじめに\n\n:::closing\nしめの一文\n:::\n\n部品のあとの段落です。`
+    );
+
+    expect(column.description).toBe("部品のあとの段落です。");
+  });
+
+  it("見出し画像に、フォルダの外を指す名前は書けない", () => {
+    expect(() =>
+      parseColumnSource(
+        "outside-image",
+        `---\ntitle: 題名\nauthor: ${AUTHOR}\ncreated: 2026-11-29\nupdated: 2026-11-29\neyecatch: ../x.jpg\neyecatchAlt: 説明\n---\n本文`
+      )
+    ).toThrowError(/outside-image.*eyecatch/u);
+  });
+
+  it("見出し画像を指定しなければ null にする", () => {
+    const column = parseColumnSource(
+      "plain",
+      `---\ntitle: 題名\nauthor: ${AUTHOR}\ncreated: 2026-11-29\nupdated: 2026-11-29\n---\n本文`
+    );
+
+    expect(column.eyecatch).toBeNull();
+    expect(column.quoteHeadingLabel).toBeNull();
+  });
+
+  it("見出し画像に説明（alt）がなければ、エラーにする", () => {
+    expect(() =>
+      parseColumnSource(
+        "no-alt",
+        `---\ntitle: 題名\nauthor: ${AUTHOR}\ncreated: 2026-11-29\nupdated: 2026-11-29\neyecatch: eyecatch.jpg\n---\n本文`
+      )
+    ).toThrowError(/no-alt.*eyecatchAlt/u);
+  });
+
+  it("部品の書き方のまちがいは、記事の名前を添えてエラーにする", () => {
+    expect(() =>
+      parseColumnSource(
+        "broken-block",
+        `---\ntitle: 題名\nauthor: ${AUTHOR}\ncreated: 2026-11-29\nupdated: 2026-11-29\n---\n:::closing\nしめの一文`
+      )
+    ).toThrowError(/broken-block.*:::closing/u);
+  });
+});
+
 describe("parseColumnSource", () => {
   it("フロントマターと本文から、ページで使う形をつくる", () => {
     const column = parseColumnSource("ekimae-keikaku", SOURCE);
@@ -186,8 +298,11 @@ describe("parseColumnSource", () => {
   });
 
   it("本文に、題名・署名の行・作り手向けメモを入れない", () => {
-    const { body } = parseColumnSource("ekimae-keikaku", SOURCE);
+    const { blocks } = parseColumnSource("ekimae-keikaku", SOURCE);
 
+    expect(blocks).toHaveLength(1);
+    const [block] = blocks;
+    const body = block.type === "markdown" ? block.markdown : "";
     expect(body.startsWith("駅の南側に、")).toBe(true);
     expect(body.endsWith("- 計画は、まだ決まっていません。")).toBe(true);
     expect(body).not.toContain("作り手向けメモ");

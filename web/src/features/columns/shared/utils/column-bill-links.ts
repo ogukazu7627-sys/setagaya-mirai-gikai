@@ -95,7 +95,8 @@ function startsWithUnpublishedBillLink(
  */
 function removeEmptyHeadingsBefore(
   siblings: Array<RootContent | ElementContent>,
-  position: number
+  position: number,
+  hasFollowingContent: boolean
 ): number {
   let nextPosition = position;
   for (;;) {
@@ -113,7 +114,9 @@ function removeEmptyHeadingsBefore(
       .find((child) => !isWhitespace(child));
     const nextLevel = getHeadingLevel(next);
     const hasContent =
-      next !== undefined && (nextLevel === null || nextLevel > headingLevel);
+      next === undefined
+        ? hasFollowingContent
+        : nextLevel === null || nextLevel > headingLevel;
     if (hasContent) {
       return nextPosition;
     }
@@ -135,7 +138,11 @@ function removeEmptyHeadingsBefore(
  */
 export function applyColumnBillLinks(
   tree: Root,
-  publishedBillIds: ReadonlySet<string>
+  publishedBillIds: ReadonlySet<string>,
+  options: {
+    /** この Markdown のすぐ後ろに、部品などの中身が続くか（続くなら末尾の見出しは空ではない） */
+    hasFollowingContent?: boolean;
+  } = {}
 ): void {
   visit(tree, "element", (node, index, parent) => {
     if (node.tagName !== "ul" && node.tagName !== "ol") {
@@ -159,7 +166,15 @@ export function applyColumnBillLinks(
 
     // 行がなくなった箇条書きを取りのぞく
     parent.children.splice(index, 1);
-    return [SKIP, removeEmptyHeadingsBefore(parent.children, index)];
+    return [
+      SKIP,
+      removeEmptyHeadingsBefore(
+        parent.children,
+        index,
+        // 入れ子の箇条書きでは、外の箇条書きが続いているので見出しを消さない
+        parent.type === "root" ? (options.hasFollowingContent ?? false) : true
+      ),
+    ];
   });
 
   visit(tree, "element", (node, index, parent) => {
