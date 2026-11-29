@@ -64,7 +64,10 @@ jobs:
       - name: Setup Supabase CLI
         uses: supabase/setup-cli@b60b5899c73b63a2d2d651b1e90db8d4c9392f51 # v1.6.0
         with:
-          version: latest
+          # Supabase CLI は v3 から config.toml の [inbucket] を読めなくなり、
+          # latest のままだと設定の読みこみで止まる。deploy.yml と同じ版に固定する。
+          # v3 に上げるときは、config.toml を [local_smtp] に書きかえてから、ここを変えること。
+          version: 2.117.0
 
       - name: Resolve production API credentials
         env:
