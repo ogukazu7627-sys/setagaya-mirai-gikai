@@ -35,6 +35,9 @@ const tables = [
   "council_search_index_jobs",
   "councilor_x_posts",
   "councilor_x_sync_states",
+  "stance_dialogue_sessions",
+  "stance_dialogue_messages",
+  "stance_dialogue_outcomes",
 ] as const;
 
 const xRlsCouncilorId = crypto.randomUUID();
