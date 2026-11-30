@@ -59,10 +59,10 @@ export const ANSWER_LIMITS = {
   relatedExcerpt: 140,
   /**
    * 1文ごとの、言葉の重なりの下限。これより低い文があれば、答えを出さない。
-   * 意味の検査をかけられなかったときと、意味の検査が「資料の中身を言っていない」とした文に使う。
+   * 検査役を呼べなかったときと、検査役が「資料の中身を言っていない」とした文（そのまとめた割合にも）に使う。
    */
   sentenceOverlap: 0.5,
-  /** 答えぜんたいの、言葉の重なりの下限。意味の検査をかけられなかったときだけ使う。 */
+  /** 答えぜんたいの、言葉の重なりの下限。検査役を呼べなかったときだけ使う。 */
   answerOverlap: 0.6,
   /** 言葉の重なりを見るのは、数えられる組がこの数以上ある文だけ（短い文は割合がぶれるため）。 */
   overlapMinPairs: 6,
@@ -469,13 +469,13 @@ function numberProblems(
 
 /**
  * 言葉が、照らす先の言葉から離れている所。
- * 1文ごとの割合を見る。wholeAnswer のときは、見た文ぜんたいの割合も見る。
- * 数えられる組が少ない短い文は、割合がぶれるので、1文ごとには見ない。
+ * 1文ごとの割合（5割）と、見た文ぜんたいの割合（wholeFloor）を見る。
+ * 数えられる組が少ない短い文は、割合がぶれるので、1文ごとには見ない（ぜんたいの割合には入れる）。
  */
 function overlapProblems(
   sentences: readonly string[],
   groundOf: (sentence: string) => readonly string[],
-  wholeAnswer: boolean
+  wholeFloor: number
 ): AnswerProblem[] {
   const problems: AnswerProblem[] = [];
   let total = 0;
@@ -494,7 +494,7 @@ function overlapProblems(
     total += overlap.total;
     covered += overlap.covered;
   }
-  if (wholeAnswer && total > 0 && covered / total < ANSWER_LIMITS.answerOverlap)
+  if (total > 0 && covered / total < wholeFloor)
     problems.push({ code: "answer_overlap", measure: `${covered}/${total}` });
   return problems;
 }
@@ -617,7 +617,11 @@ export function inspectWithOverlap(
 ): AnswerInspection {
   return withProblems(
     mechanical,
-    overlapProblems(mechanical.sentences, mechanical.groundOf, true)
+    overlapProblems(
+      mechanical.sentences,
+      mechanical.groundOf,
+      ANSWER_LIMITS.answerOverlap
+    )
   );
 }
 
@@ -635,7 +639,7 @@ export function inspectWithOverlap(
  * それ以外の「資料の中身を言っていない」とされた文は、意味を確かめていない。
  * 決まった言い回しでできている文かどうかは機械で見られるので、言葉の重なりで見る
  * （「〜したことの判断は、お答えできません」のように、ことわる文に見せかけた作り話を通さないため）。
- * 1文ごとの5割に加えて、こうした文ぜんたいの6割も見る（短い文を重ねた作り話を通さないため）。
+ * 1文ごとの5割に加えて、こうした文をまとめた割合（5割）も見る（短い文を重ねた作り話を通さないため）。
  * ひらがなだけの短い文（「うそです。」）は、言葉の重なりでは数えられないので、検査役の判定だけが頼りになる。
  */
 export function inspectWithMeaning(
@@ -651,7 +655,11 @@ export function inspectWithMeaning(
     (sentence, index) =>
       verdictOf(index) === "no_claim" && !isScopedAbsence(sentence)
   );
-  const problems = overlapProblems(unverified, groundOf, true);
+  const problems = overlapProblems(
+    unverified,
+    groundOf,
+    ANSWER_LIMITS.sentenceOverlap
+  );
   if (unsupported.length > 0)
     problems.push({
       code: "meaning",

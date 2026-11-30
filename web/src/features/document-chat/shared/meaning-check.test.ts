@@ -274,6 +274,20 @@ describe("resolveAnswerWithMeaningCheck（「資料の中身を言っていな�
     ]);
   });
 
+  it("決まった言い回しの短いことわりは、1つだけでも出す", async () => {
+    for (const caveat of [
+      "これは案の段階です。",
+      "決まったものではありません。",
+      "これは所有者の想定です。",
+    ]) {
+      const resolved = await resolve(
+        withExtra(caveat),
+        judge("supported", "no_claim")
+      );
+      expect(resolved.answer.status, caveat).toBe("answered");
+    }
+  });
+
   it("短い作り話を重ねても止める", async () => {
     const resolved = await resolve(
       withExtra("すでに決定済みです。区も認めています。安全です。"),

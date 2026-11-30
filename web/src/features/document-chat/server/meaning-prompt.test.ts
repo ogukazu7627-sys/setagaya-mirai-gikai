@@ -118,6 +118,17 @@ describe("buildMeaningCheckPrompt", () => {
     expect(system).toContain("当てはまりそうなものがあっても、当てはめない");
   });
 
+  it("案の段階・だれかの想定だとことわるだけの文は、資料に「案」の字が無くても止めないように伝える", () => {
+    // 答えを書くAIには、こうした文を添えるように伝えている。止めると、ひかえめに書いた正しい答えが出なくなる。
+    const { system } = build(["文です。"]);
+    expect(system).toContain(
+      '<passages> に「案」「想定」の字が無くても "unsupported" にしない'
+    );
+    expect(system).toContain(
+      'それが決まった・決定したと書かれているときは "unsupported"'
+    );
+  });
+
   it("ことわりの形をした文や、事実とことわりをまぜた文の扱いを伝える", () => {
     const { system } = build(["文です。"]);
     expect(system).toContain(
