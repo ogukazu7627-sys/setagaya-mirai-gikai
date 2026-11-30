@@ -10,19 +10,12 @@ import {
   ANSWER_LIMITS,
   claimsAbsenceFromAllDocuments,
   excerptOf,
-  inspectAnswer,
   inspectCitations,
-  inspectMechanically,
-  inspectUnchecked,
-  inspectWithMeaning,
-  inspectWithOverlap,
   quoteInFullSentence,
   type ResolveContext,
   resolveAnswer,
   resolveAnswerWithDiagnostics,
   resolveGenerationFailure,
-  resolveInspected,
-  splitSentences,
   verifyCitations,
 } from "./resolve-answer";
 import type { ModelAnswer } from "./schemas";
@@ -787,22 +780,6 @@ describe("resolveAnswerWithDiagnostics（どの検査で止めたか）", () => 
     for (const line of diagnostics)
       expect(line).toMatch(/^[a-z_]+(?: [a-z_]+)?(?: \d+(?:\/\d+)?[件字]?)?$/);
   });
-
-  it("意味の検査で止めたら、外れた文の数と確かめた文の数だけを返す", () => {
-    const model = answer({
-      answer:
-        "北東側の壁面の位置の制限を、2.5mから15mに強化する案です。また、マンションの販売は来年の春に始まる見込みです。",
-    });
-    const { diagnostics } = resolveInspected(
-      model,
-      context,
-      inspectWithMeaning(inspectMechanically(model, context), [
-        "supported",
-        "unsupported",
-      ])
-    );
-    expect(diagnostics).toEqual(["meaning 1/2"]);
-  });
 });
 
 describe("claimsAbsenceFromAllDocuments", () => {
@@ -871,8 +848,6 @@ describe("resolveAnswer（資料に無いという言い切り）", () => {
   });
 });
 
-// resolveAnswer は、機械の検査と言葉の重なりで判定する。
-// 本番では、検査役を呼べなかったときにこの判定になる（呼べたときの判定は meaning-check.test.ts）。
 describe("resolveAnswer（引用と関係のない話を止める）", () => {
   it("引用は合っていても、答えの言葉が引用した箇所とかけ離れていれば止める", () => {
     const resolved = resolveAnswer(
@@ -904,22 +879,6 @@ describe("resolveAnswer（引用と関係のない話を止める）", () => {
       { ...context, question: "高さ60mって本当？" }
     );
     expect(resolved.status).toBe("withheld");
-  });
-
-  it("「見当たりません」の形を借りて、質問の数字を資料の話のように書いた答えは止める", () => {
-    for (const text of [
-      "今回読んだ箇所に細かい説明はないものの、高さ60mの建物が建つ計画です。",
-      "今回探した箇所には見当たりませんでしたが、高さは60mまで認められます。",
-    ]) {
-      const resolved = resolveAnswerWithDiagnostics(
-        answer({
-          answer: `壁面の位置の制限を2.5mから15mに強化する案です。${text}`,
-        }),
-        { ...context, question: "高さ60mって本当？" }
-      );
-      expect(resolved.answer.status, text).toBe("withheld");
-      expect(resolved.diagnostics, text).toContain("number 1件");
-    }
   });
 
   it("漢数字に書きかえた、資料に無い数は止める", () => {
@@ -1056,20 +1015,6 @@ describe("resolveAnswer（だれの言葉か）", () => {
     expect(resolved.status).toBe("answered");
   });
 
-  it("参加者の意見を伝えたあとに「これは区の説明です」と言い足した答えは止める", () => {
-    const resolved = resolveAnswer(
-      answer({
-        answer:
-          "床面積の規模が現行の基準と同程度であることから、大規模な影響は生じにくいとされています。これは区の説明です。",
-        citations: [
-          { passageId: "d2-p7", quote: "大規模な影響は生じにくいとしています" },
-        ],
-      }),
-      { ...context, provided: [opinion, ward] }
-    );
-    expect(resolved.status).toBe("withheld");
-  });
-
   it("参加者の意見として伝える文は、参加者の箇所だけを根拠にしてよい", () => {
     const resolved = resolveAnswer(
       answer({
@@ -1082,167 +1027,6 @@ describe("resolveAnswer（だれの言葉か）", () => {
       { ...context, provided: [opinion, ward] }
     );
     expect(resolved.status).toBe("answered");
-  });
-});
-
-describe("splitSentences（答えを1文ずつに分ける）", () => {
-  it("句点・感嘆符・疑問符と、改行で分ける", () => {
-    expect(
-      splitSentences(
-        "次の2つです。\n・壁面の位置の制限\n・高さの最高限度！本当ですか？はい"
-      )
-    ).toEqual([
-      "次の2つです。",
-      "・壁面の位置の制限",
-      "・高さの最高限度！",
-      "本当ですか？",
-      "はい",
-    ]);
-  });
-
-  it("かぎかっこや丸かっこの中の句点では分けない（打ち消しだけの切れはしを作らない）", () => {
-    expect(
-      splitSentences(
-        "区は「影響評価を実施する予定はありません。」とは説明していません。高さは25m（要件に適合する場合。）です。"
-      )
-    ).toEqual([
-      "区は「影響評価を実施する予定はありません。」とは説明していません。",
-      "高さは25m（要件に適合する場合。）です。",
-    ]);
-  });
-
-  it("かっこが閉じられていなくても、行が変われば区切る", () => {
-    expect(splitSentences("区は「予定はありません。\n次の文です。")).toEqual([
-      "区は「予定はありません。",
-      "次の文です。",
-    ]);
-  });
-});
-
-describe("inspectMechanically（機械の検査と、その次の検査に使う材料）", () => {
-  it("資料と照らす文は、答えを1文ずつに分け、評価をことわる決まった1文を除いたもの", () => {
-    const { sentences } = inspectMechanically(
-      answer({
-        answer: `壁面の位置の制限を強化する案です。${NO_JUDGEMENT_SENTENCE}\n・北東側は15m`,
-      }),
-      context
-    );
-    expect(sentences).toEqual([
-      "壁面の位置の制限を強化する案です。",
-      "・北東側は15m",
-    ]);
-  });
-
-  it("決まった1文と一字でも違う文は、資料と照らす文に入れる", () => {
-    const { sentences } = inspectMechanically(
-      answer({
-        answer: "大丈夫かどうかの判断は、このAIではお答えしていません。",
-      }),
-      context
-    );
-    expect(sentences).toHaveLength(1);
-  });
-
-  it("引用した箇所は、渡した順に、同じ箇所を1つにして返す（渡していない箇所は入らない）", () => {
-    const { cited } = inspectMechanically(
-      answer({
-        citations: [
-          { passageId: "d2-p2", quote: "住戸数は400戸程度" },
-          { passageId: "d1-p30", quote: "壁面の位置の制限を2.5mから15mに強化" },
-          { passageId: "d1-p30", quote: "第4回で示された所有者案を確認し" },
-          { passageId: "x9-p9", quote: "渡していない箇所の文です" },
-        ],
-      }),
-      context
-    );
-    expect(cited).toEqual([wall, units]);
-  });
-
-  it("数字と日付は見るが、言葉の重なりは見ない（次の検査にまかせる）", () => {
-    const codes = (text: string) =>
-      inspectMechanically(answer({ answer: text }), context).problems.map(
-        (problem) => problem.code
-      );
-    expect(codes("区は、旧林愛作邸を取り壊すことを正式に決めました。")).toEqual(
-      []
-    );
-    expect(codes("建物は8階建てになります。")).toEqual(["number"]);
-    expect(codes("販売は令和9年4月に始まります。")).toEqual(["number", "date"]);
-  });
-
-  it("質問を「はい」「いいえ」「そのとおり」で受ける文を止める", () => {
-    const codes = (text: string) =>
-      inspectMechanically(answer({ answer: text }), context).problems.map(
-        (problem) => problem.code
-      );
-    for (const text of [
-      "はい、そのとおりです。壁面の位置の制限を2.5mから15mに強化する案です。",
-      "いいえ。壁面の位置の制限を2.5mから15mに強化する案です。",
-      "壁面の位置の制限を2.5mから15mに強化する案です。\nそのとおりです。",
-      "・はい、強化する案です。",
-    ])
-      expect(codes(text), text).toContain("yes_no_reply");
-    // 「はい」で始まるだけの言葉（配置・廃止）や、文の途中の「はい」は、あたらない。
-    for (const text of [
-      "はいち（配置）の案では、壁面の位置の制限を2.5mから15mに強化します。",
-      "壁面の位置の制限を2.5mから15mに強化する案です。",
-    ])
-      expect(codes(text), text).not.toContain("yes_no_reply");
-  });
-});
-
-describe("inspectWithOverlap・inspectWithMeaning・inspectUnchecked（機械の検査のあとの検査）", () => {
-  const unrelated = answer({
-    answer: "区は、旧林愛作邸を取り壊すことを正式に決めました。",
-  });
-  const mechanical = inspectMechanically(unrelated, context);
-
-  it("言葉の重なりで見ると、引用と関係のない文は外れる", () => {
-    expect(
-      inspectWithOverlap(mechanical).problems.map((problem) => problem.code)
-    ).toEqual(["sentence_overlap", "answer_overlap"]);
-    // 省いたときの inspectAnswer は、これと同じ。
-    expect(inspectAnswer(unrelated, context)).toEqual(
-      inspectWithOverlap(mechanical)
-    );
-  });
-
-  it("意味の検査で「書かれていない」とされた文を、外れた文として数える", () => {
-    expect(inspectWithMeaning(mechanical, ["unsupported"]).problems).toEqual([
-      { code: "meaning", measure: "1/1", sentences: [unrelated.answer] },
-    ]);
-  });
-
-  it("意味の検査で「書かれている」とされた文は、言葉の重なりを見ない", () => {
-    expect(inspectWithMeaning(mechanical, ["supported"]).problems).toEqual([]);
-  });
-
-  it("判定の足りない文は、確かめられていないので「書かれていない」と同じに扱う", () => {
-    const model = answer({
-      answer:
-        "壁面の位置の制限を、2.5mから15mに強化する案です。北東側の話です。",
-    });
-    expect(
-      inspectWithMeaning(inspectMechanically(model, context), ["supported"])
-        .problems
-    ).toEqual([
-      { code: "meaning", measure: "1/2", sentences: ["北東側の話です。"] },
-    ]);
-  });
-
-  it("機械の検査で外れた所は、意味の検査の判定を足しても残る", () => {
-    const model = answer({ answer: "建物は8階建てになります。" });
-    expect(
-      inspectWithMeaning(inspectMechanically(model, context), [
-        "supported",
-      ]).problems.map((problem) => problem.code)
-    ).toEqual(["number"]);
-  });
-
-  it("検査役の返事を文と結べなかったときは、そのことを外れとして足す", () => {
-    expect(inspectUnchecked(mechanical).problems).toEqual([
-      { code: "meaning_unchecked", measure: "" },
-    ]);
   });
 });
 

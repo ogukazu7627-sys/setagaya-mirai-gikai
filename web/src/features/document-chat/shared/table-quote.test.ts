@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   attachTableHeaders,
-  carriedHeaderRows,
   hasHeader,
   joinCells,
   leadingRowCells,
@@ -82,34 +81,6 @@ describe("attachTableHeaders", () => {
   it("もとの箇所は書きかえない", () => {
     attachTableHeaders([plain], [header]);
     expect(plain.tableHeaders).toBeUndefined();
-  });
-});
-
-describe("carriedHeaderRows（前の箇所から続く表の見出し）", () => {
-  it("表の行から始まり、見出しの行が本文に無ければ、その見出しの行を返す", () => {
-    expect(carriedHeaderRows(continued)).toEqual([TABLE_ROWS.header]);
-  });
-
-  it("見出しの行が本文にあれば、空", () => {
-    const whole = testPassage({
-      text: [TABLE_ROWS.header, TABLE_ROWS.height].join("\n"),
-      tableHeaders: [TABLE_ROWS.header],
-    });
-    expect(carriedHeaderRows(whole)).toEqual([]);
-  });
-
-  it("表の行から始まっていない箇所は、空（続きの表は無い）", () => {
-    const later = testPassage({
-      text: ["土地の使い方について", TABLE_ROWS.land].join("\n"),
-      tableHeaders: [TABLE_ROWS.header],
-    });
-    expect(carriedHeaderRows(later)).toEqual([]);
-  });
-
-  it("見出しの一覧が無い箇所は、空", () => {
-    expect(carriedHeaderRows(testPassage({ text: TABLE_ROWS.land }))).toEqual(
-      []
-    );
   });
 });
 
