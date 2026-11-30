@@ -26,7 +26,13 @@ import {
   verifyCitations,
 } from "./resolve-answer";
 import type { ModelAnswer } from "./schemas";
-import { testDocument, testPassage } from "./test-helpers";
+import {
+  spanOf,
+  TABLE_ROWS,
+  testDocument,
+  testPassage,
+  testTablePassage,
+} from "./test-helpers";
 
 const wall = testPassage({
   id: "d1-p30",
@@ -272,6 +278,16 @@ describe("inspectCitations（引用を認めなかった理由）", () => {
     ]);
   });
 
+  it("注記の内側だけの引用（かっこをふくまない）", () => {
+    const callout = testPassage({
+      id: "d1-p32",
+      text: "〔吹き出し・周辺市街地への配慮〕見直し1：壁面の位置の制限を強化する",
+    });
+    expect(
+      rejected("d1-p32", "吹き出し・周辺市街地への配慮", [callout])
+    ).toEqual(["editorial_note"]);
+  });
+
   it("否定の手前で切った引用", () => {
     const dropped = testPassage({
       id: "d1-p40",
@@ -297,28 +313,89 @@ describe("inspectCitations（引用を認めなかった理由）", () => {
   });
 });
 
+describe("verifyCitations（表の行の引用）", () => {
+  const table = testTablePassage();
+  const sourceOf = (quote: string, passage = table) =>
+    verifyCitations([{ passageId: passage.id, quote }], [passage])[0];
+
+  it("列の見出しが分かっている行は、セルごとに、列の見出しを付けて返す", () => {
+    expect(
+      sourceOf("別表に示す要件に適合する場合は、25m").cells?.map(
+        (cell) => cell.header
+      )
+    ).toEqual(["", "（仮称）旧林愛作邸地区", "（仮称）集合住宅地区"]);
+  });
+
+  it("画面に出す引用には、セルの区切り（|）を出さない", () => {
+    expect(sourceOf("別表に示す要件に適合する場合は、25m").quote).toBe(
+      "⑦建築物等の高さの最高限度 絶対高さ制限　・現在の制限のまま（10m）　・基本は、現在の制限のまま（10m）・別表に示す要件に適合する場合は、25m"
+    );
+  });
+
+  it("列の見出しが分からない行は、セルごとには分けない", () => {
+    const source = sourceOf("現在の制限のまま（150%）");
+    expect(source.quote).toBe(
+      "②建築物の容積率の最高限度　・現在の制限のまま（150%）"
+    );
+    expect(source.cells).toBeUndefined();
+  });
+
+  it("同じ行の別のセルを2回引用しても、根拠は1つにまとめる", () => {
+    expect(
+      verifyCitations(
+        [
+          { passageId: table.id, quote: "現在の制限のまま（10m）" },
+          { passageId: table.id, quote: "別表に示す要件に適合する場合は、25m" },
+        ],
+        [table]
+      )
+    ).toHaveLength(1);
+  });
+
+  it("句点のある行でも、同じ行の別のセルの引用は、根拠を1つにまとめる", () => {
+    // 文の切れ目で見ると2つの引用は別の文だが、見せるのは同じ行ぜんたい。
+    const greenery = testPassage({
+      id: "d1-p1-5",
+      text: "⑧緑化 | ・既存樹木を保全する。 | ・緑化率の最低限度を定める。",
+    });
+    expect(
+      verifyCitations(
+        [
+          { passageId: greenery.id, quote: "既存樹木を保全する" },
+          { passageId: greenery.id, quote: "緑化率の最低限度を定める" },
+        ],
+        [greenery]
+      )
+    ).toHaveLength(1);
+  });
+
+  it("2つの行にまたがる引用も、セルの区切り（|）を出さない", () => {
+    const source = sourceOf("（仮称）集合住宅地区 ②建築物の容積率の最高限度");
+    expect(source.quote).toBe(
+      "地区の区分　（仮称）旧林愛作邸地区　（仮称）集合住宅地区 ②建築物の容積率の最高限度　・現在の制限のまま（150%）"
+    );
+    expect(source.cells).toBeUndefined();
+  });
+});
+
 describe("quoteInFullSentence（引用を文の切れ目まで広げる）", () => {
   const text =
     "区の考え方です。高さ60mとする案は採用しないこととしました。\n壁面の位置の制限は2.5mとします";
-  const spanOf = (quote: string) => {
-    const start = text.indexOf(quote);
-    return { start, end: start + quote.length };
-  };
 
   it("文の途中だけを引用しても、その文の頭から句点までを見せる", () => {
-    expect(quoteInFullSentence(text, spanOf("案は採用しないこと"))).toBe(
+    expect(quoteInFullSentence(text, spanOf(text, "案は採用しないこと"))).toBe(
       "高さ60mとする案は採用しないこととしました。"
     );
   });
 
   it("否定の手前で切った引用は認めない（意味が逆になるため）", () => {
     expect(
-      quoteInFullSentence(text, spanOf("高さ60mとする案は採用"))
+      quoteInFullSentence(text, spanOf(text, "高さ60mとする案は採用"))
     ).toBeNull();
   });
 
   it("句点の無い行は、行の終わりまでを見せる", () => {
-    expect(quoteInFullSentence(text, spanOf("制限は2.5m"))).toBe(
+    expect(quoteInFullSentence(text, spanOf(text, "制限は2.5m"))).toBe(
       "壁面の位置の制限は2.5mとします"
     );
   });
@@ -602,6 +679,54 @@ describe("resolveAnswer（止めたときに見せる箇所）", () => {
       passages.map((passage) => passage.id)
     );
     expect(resolved.related.length).toBeGreaterThan(ANSWER_LIMITS.related);
+  });
+});
+
+describe("resolveAnswer（表が前の箇所から続いている箇所）", () => {
+  // 見出しの行は前の箇所にあり、この箇所の本文には無い。
+  const continued = testPassage({
+    id: "d1-p1-4",
+    text: TABLE_ROWS.height,
+    tableHeaders: [TABLE_ROWS.header],
+  });
+  const tableContext = {
+    ...context,
+    question: "高さの制限はどうなりますか？",
+    provided: [continued],
+    nearest: [continued],
+  };
+
+  it("止めたときに見せる近い箇所は、頭の1行を、列の見出しを付けて見せる", () => {
+    const resolved = resolveAnswer(
+      answer({ answer: "資料にない数字は9999mです。", citations: [] }),
+      tableContext
+    );
+    expect(resolved.status).toBe("withheld");
+    expect(resolved.related[0].quote).toBe(
+      "⑦建築物等の高さの最高限度 絶対高さ制限　・現在の制限のまま（10m）　・基本は、現在の制限のまま（10m）・別表に示す要件に適合する場合は、25m"
+    );
+    expect(resolved.related[0].cells?.map((cell) => cell.header)).toEqual([
+      "",
+      "（仮称）旧林愛作邸地区",
+      "（仮称）集合住宅地区",
+    ]);
+  });
+
+  it("列の名前で書いた答えは、見出しの行が本文に無くても、根拠のある答えとして出す", () => {
+    const model = answer({
+      answer: "（仮称）旧林愛作邸地区は、現在の制限のまま（10m）です。",
+      citations: [{ passageId: "d1-p1-4", quote: "現在の制限のまま（10m）" }],
+    });
+    expect(resolveAnswer(model, tableContext).status).toBe("answered");
+    // 見出しの一覧に無い箇所では、列の名前は資料の言葉として数えない。
+    const plain = { ...continued, tableHeaders: undefined };
+    expect(
+      resolveAnswer(model, {
+        ...tableContext,
+        provided: [plain],
+        nearest: [plain],
+      }).status
+    ).toBe("withheld");
   });
 });
 
@@ -1153,6 +1278,17 @@ describe("excerptOf（注記）", () => {
     expect(excerptOf("〔図の中の文字〕\n壁面後退15m\n歩行者通路6m", 140)).toBe(
       "壁面後退15m 歩行者通路6m"
     );
+  });
+});
+
+describe("excerptOf（表）", () => {
+  it("セルの区切り（|）は、見せる文に出さない", () => {
+    expect(
+      excerptOf(
+        "令和3年 | 住友不動産株式会社が取得\n令和6年2月 | 区議会へ報告",
+        140
+      )
+    ).toBe("令和3年　住友不動産株式会社が取得 令和6年2月　区議会へ報告");
   });
 });
 

@@ -1,7 +1,5 @@
 import "server-only";
 
-import { Buffer } from "node:buffer";
-import { randomUUID } from "node:crypto";
 import { createAdminClient } from "@mirai-gikai/supabase";
 import type { Route } from "next";
 import { revalidateTag } from "next/cache";
@@ -23,6 +21,7 @@ import {
 import { ensureDefaultPetitionInterviewConfig } from "@/features/interview-config/server/services/ensure-default-petition-interview-config";
 import { CACHE_TAGS } from "@/lib/cache-tags";
 import { isSetagayaMockMode } from "@/lib/setagaya-mock";
+import { checkBillThumbnailFile } from "../shared/admin-bill-thumbnail-api";
 import { requireAdmin } from "./auth";
 import {
   parseBillFormDataOrRedirect,
@@ -33,7 +32,6 @@ import type { AdminBillSaveInput } from "./bill-admin-schemas";
 import {
   type AdminBillFormData,
   AdminBillSaveError,
-  type AdminSupabaseClient,
   adminPublicationStatusValues,
   publicationCategoryValues,
   type SaveAdminBillInputOptions,
@@ -41,6 +39,7 @@ import {
   splitAdminPublicationStatus,
 } from "./bill-admin-shared";
 import { resolveTagIds } from "./bill-admin-tags";
+import { uploadBillThumbnail } from "./bill-admin-thumbnail-storage";
 import {
   isFormFile,
   nullableString,
@@ -52,41 +51,12 @@ import {
   mergeKnowledgeSourceText,
 } from "./utils/knowledge-source-file";
 
-const THUMBNAIL_BUCKET = "bill-thumbnails";
-const MAX_THUMBNAIL_FILE_SIZE = 5 * 1024 * 1024;
-const THUMBNAIL_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-const OPTIMIZED_THUMBNAIL_EXTENSION = "webp";
-const OPTIMIZED_THUMBNAIL_MIME_TYPE = "image/webp";
-const OPTIMIZED_THUMBNAIL_MAX_WIDTH = 1600;
-const OPTIMIZED_THUMBNAIL_QUALITY = 82;
 const bulkPublishStatusSchema = z.enum(adminPublicationStatusValues);
 const bulkPublicationCategorySchema = z.enum(publicationCategoryValues);
 const bulkBillIdsSchema = z
   .array(z.string().uuid())
   .min(1, "一斉編集する案件を選択してください。")
   .max(100, "一度に編集できる案件は100件までです。");
-
-function thumbnailExtensionFromMimeType(mimeType: string) {
-  switch (mimeType) {
-    case "image/jpeg":
-      return "jpg";
-    case "image/png":
-      return "png";
-    case "image/webp":
-      return "webp";
-    default:
-      return "bin";
-  }
-}
-
-function isSharpLoadError(error: unknown) {
-  if (!(error instanceof Error)) return false;
-
-  return (
-    error.message.includes('Could not load the "sharp" module') ||
-    error.message.includes("Failed to load external module sharp")
-  );
-}
 
 function adminBillsReturnPathFromFormData(formData: FormData) {
   return normalizeAdminBillsReturnPath(formData.get("return_path"));
@@ -108,103 +78,12 @@ function thumbnailFileFromFormData(formData: FormData): File | null {
   const file = formData.get("thumbnail_file");
   if (!isFormFile(file) || file.size === 0) return null;
 
-  if (!THUMBNAIL_MIME_TYPES.has(file.type)) {
-    throw new Error("サムネイルはJPEG、PNG、WebPの画像を選択してください。");
-  }
-
-  if (file.size > MAX_THUMBNAIL_FILE_SIZE) {
-    throw new Error("サムネイルは5MB以下の画像を選択してください。");
+  const check = checkBillThumbnailFile(file);
+  if (!check.ok) {
+    throw new Error(check.message);
   }
 
   return file;
-}
-
-async function ensureThumbnailBucket(supabase: AdminSupabaseClient) {
-  const { error } = await supabase.storage.getBucket(THUMBNAIL_BUCKET);
-  if (!error) return;
-
-  const { error: createError } = await supabase.storage.createBucket(
-    THUMBNAIL_BUCKET,
-    {
-      public: true,
-      fileSizeLimit: MAX_THUMBNAIL_FILE_SIZE,
-      allowedMimeTypes: Array.from(THUMBNAIL_MIME_TYPES),
-    }
-  );
-
-  if (createError && !/already exists/i.test(createError.message)) {
-    throw createError;
-  }
-}
-
-async function optimizeThumbnailFile(file: File) {
-  const input = Buffer.from(await file.arrayBuffer());
-
-  try {
-    const { default: sharp } = await import("sharp");
-    const body = await sharp(input, { failOn: "error" })
-      .rotate()
-      .resize({
-        width: OPTIMIZED_THUMBNAIL_MAX_WIDTH,
-        withoutEnlargement: true,
-      })
-      .webp({
-        quality: OPTIMIZED_THUMBNAIL_QUALITY,
-        effort: 4,
-      })
-      .toBuffer();
-
-    return {
-      body,
-      contentType: OPTIMIZED_THUMBNAIL_MIME_TYPE,
-      extension: OPTIMIZED_THUMBNAIL_EXTENSION,
-    };
-  } catch (error) {
-    if (isSharpLoadError(error)) {
-      console.warn(
-        "Sharp is unavailable in this runtime; uploading the original thumbnail."
-      );
-
-      return {
-        body: input,
-        contentType: file.type,
-        extension: thumbnailExtensionFromMimeType(file.type),
-      };
-    }
-
-    throw new Error(
-      "サムネイル画像の軽量化に失敗しました。JPEG、PNG、WebPの通常画像を選択してください。"
-    );
-  }
-}
-
-async function uploadBillThumbnail(
-  supabase: AdminSupabaseClient,
-  billId: string,
-  file: File
-): Promise<string> {
-  await ensureThumbnailBucket(supabase);
-
-  const optimizedThumbnail = await optimizeThumbnailFile(file);
-  const objectPath = `${billId}/${randomUUID()}.${optimizedThumbnail.extension}`;
-
-  const { error } = await supabase.storage
-    .from(THUMBNAIL_BUCKET)
-    .upload(objectPath, optimizedThumbnail.body, {
-      cacheControl: "31536000",
-      contentType: optimizedThumbnail.contentType,
-      upsert: false,
-    });
-
-  if (error) {
-    throw new Error(`サムネイルのアップロードに失敗しました: ${error.message}`);
-  }
-
-  const { data } = supabase.storage
-    .from(THUMBNAIL_BUCKET)
-    .getPublicUrl(objectPath);
-
-  return data.publicUrl;
 }
 
 export async function saveAdminBillInput(

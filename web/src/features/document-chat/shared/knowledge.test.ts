@@ -45,6 +45,27 @@ describe("createKnowledge", () => {
   });
 });
 
+describe("createKnowledge（表の見出し）", () => {
+  const row = "地区の区分 | 旧林愛作邸地区 | 集合住宅地区";
+  const withTable = createKnowledge(topic, passages, {
+    pinnedPassageIds: ["d1-p1"],
+    synonyms: [],
+    tableHeaders: [{ row, passageIds: ["d1-p1-2", "d1-p2"] }],
+  });
+
+  it("必ず渡す箇所に、設定の見出しの行を付ける", () => {
+    expect(
+      withTable.pinned.map((passage) => passage.tableHeaders ?? [])
+    ).toEqual([[], [row]]);
+  });
+
+  it("探して見つけた箇所にも、見出しの行が付いている", () => {
+    const found = retrieve(withTable, "高さの最高限度は何mですか", []);
+    expect(found.nearest[0].id).toBe("d1-p2");
+    expect(found.nearest[0].tableHeaders).toEqual([row]);
+  });
+});
+
 describe("retrieve", () => {
   it("必ず渡す箇所に、質問に近い箇所を足して返す", () => {
     const found = retrieve(knowledge, "公園はできますか", []);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createKnowledge, retrieve } from "../shared/knowledge";
 import { tokenize } from "../shared/search";
+import { quotedCells } from "../shared/table-quote";
 import { type Passage, SOURCE_KINDS } from "../shared/types";
 import passages1 from "./data/passages-1.json";
 import passages2 from "./data/passages-2.json";
@@ -74,6 +75,91 @@ describe("駒沢一丁目1番地区の資料", () => {
       0
     );
     expect(length).toBeLessThan(6000);
+  });
+
+  it("表の見出しの行は、その箇所と同じ資料・同じページに、一字も違わずにある", () => {
+    for (const header of KOMAZAWA_SEARCH.tableHeaders ?? [])
+      for (const id of header.passageIds) {
+        const target = knowledge.index.byId.get(id);
+        expect(target, id).toBeDefined();
+        const onSamePage = passages.filter(
+          (passage) =>
+            passage.docId === target?.docId && passage.page === target.page
+        );
+        expect(
+          onSamePage.some((passage) =>
+            passage.text.split("\n").includes(header.row)
+          ),
+          `${id}：${header.row}`
+        ).toBe(true);
+      }
+  });
+
+  it("「|」は、表のセルの区切りとしてだけ使われている", () => {
+    for (const passage of passages) {
+      expect(passage.context + passage.role, passage.id).not.toMatch(/[|｜]/);
+      expect(passage.text, passage.id).not.toMatch(/｜|\S\||\|\S/);
+    }
+  });
+
+  it("見出しが付く表の行と、3列以上あるのに付かない行は、目で確かめたとおり", () => {
+    // 数が変わったら（資料を取り直した、表のある資料を足した）、資料の表と見比べて、
+    // KOMAZAWA_SEARCH.tableHeaders を直してから、ここの数を直す。
+    // 見出しが付かない行は、見出しの行そのもの（10行）と、見出しのない表の行。
+    const labelled: Record<string, number> = {};
+    const unlabelled: Record<string, number> = {};
+    for (const passage of knowledge.index.byId.values()) {
+      let start = 0;
+      for (const line of passage.text.split("\n")) {
+        const cells = quotedCells(
+          passage,
+          { start, end: start + line.length },
+          Number.POSITIVE_INFINITY
+        );
+        const count =
+          (cells?.some((cell) => cell.header) && labelled) ||
+          (line.split("|").length >= 3 && unlabelled);
+        if (count) count[passage.id] = (count[passage.id] ?? 0) + 1;
+        start += line.length + 1;
+      }
+    }
+    expect(labelled).toEqual({
+      "k24-p9-6": 3,
+      "k24-p9-7": 4,
+      "k25-p1-7": 4,
+      "k25-p2-1": 1,
+      "k29-p1-7": 8,
+      "k29-p2-1": 1,
+      "k34-p1-3": 2,
+      "k34-p1-4": 2,
+      "k35-p2-1": 1,
+      "k35-p2-4": 3,
+      "k35-p2-5": 1,
+      "k43-p11-2": 2,
+      "k43-p11-3": 2,
+      "k43-p18-1": 3,
+      "k43-p18-2": 1,
+      "k46-p1-3": 2,
+      "k46-p1-4": 2,
+    });
+    expect(unlabelled).toEqual({
+      "k02-p2-2": 1,
+      "k02-p2-3": 1,
+      "k24-p9-1": 1,
+      "k24-p9-6": 1,
+      "k25-p1-7": 1,
+      "k25-p2-1": 1,
+      "k29-p2-1": 1,
+      "k30-p68": 3,
+      "k34-p1-3": 1,
+      "k35-p2-1": 1,
+      "k35-p2-4": 2,
+      "k43-p11-2": 1,
+      "k43-p13": 1,
+      "k43-p18-1": 1,
+      "k43-p55": 1,
+      "k46-p1-3": 1,
+    });
   });
 
   it("言いかえで足す言葉は、資料に実際に出てくる", () => {

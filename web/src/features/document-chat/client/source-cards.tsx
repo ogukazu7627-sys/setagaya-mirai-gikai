@@ -6,6 +6,34 @@ import {
   type SourceDocument,
 } from "../shared/types";
 
+/**
+ * 資料の文。表の1行を引用していて、列の見出しが分かっているときは、
+ * セルごとに分け、見出し（資料の表にある文字のまま）を小さく添える。
+ */
+function Quote({ source }: { source: AnswerSource }) {
+  return (
+    <blockquote className="rounded-2xl bg-document-mark px-4 py-2 font-mirai-serif text-sm leading-7 text-mirai-text">
+      {source.cells ? (
+        <ul className="divide-y divide-mirai-surface-muted">
+          {source.cells.map((cell, index) => (
+            // 並びは変わらない。同じ見出し・同じ文のセルが並ぶ行があるので、位置を入れる。
+            <li key={`${cell.header}-${index}`} className="py-1">
+              {cell.header && (
+                <p className="font-sans text-xs font-bold leading-6 text-mirai-text-secondary">
+                  {cell.header}
+                </p>
+              )}
+              <p>「{cell.text}」</p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        `「${source.quote}」`
+      )}
+    </blockquote>
+  );
+}
+
 function SourceCard({
   source,
   doc,
@@ -15,9 +43,7 @@ function SourceCard({
 }) {
   return (
     <li className="space-y-2 rounded-3xl bg-white p-4 ring-1 ring-mirai-surface-muted">
-      <blockquote className="rounded-2xl bg-document-mark px-4 py-2 font-mirai-serif text-sm leading-7 text-mirai-text">
-        「{source.quote}」
-      </blockquote>
+      <Quote source={source} />
       <p className="text-xs leading-6 text-mirai-text-secondary">
         <span className="mr-2 inline-block rounded-full bg-mirai-surface-grouped px-2 font-bold text-mirai-text">
           {SOURCE_KIND_LABELS[doc.kind]}
@@ -29,6 +55,11 @@ function SourceCard({
       {source.context && (
         <p className="text-xs leading-6 text-mirai-text-muted">
           資料の中の見出し：{source.context}
+        </p>
+      )}
+      {source.cells && (
+        <p className="text-xs leading-6 text-mirai-text-muted">
+          表の1行です。小さな字は、資料の表にある列の見出しです。
         </p>
       )}
       {source.fromImage && (
