@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { NO_JUDGEMENT_SENTENCE } from "../shared/fixed-lines";
-import { testDocument, testPassage } from "../shared/test-helpers";
+import {
+  TABLE_ROWS,
+  testContinuedTablePassage,
+  testDocument,
+  testPassage,
+  testTablePassage,
+} from "../shared/test-helpers";
 import { buildAnswerPrompt } from "./prompt";
 
 const documents = [
@@ -81,6 +87,72 @@ describe("buildAnswerPrompt", () => {
       '<passage id="new-p2" 資料="新しい資料" 種類="開催記録・議事要旨" 時期="令和8年11月" ページ="2" 見出し="◆道路 ＞ 世田谷区の考え方" だれの言葉="区の説明・考え">'
     );
     expect(prompt).toContain("新しい説明です。");
+  });
+
+  it("表が前の箇所から続いている箇所には、表の見出しの行を札で付ける", () => {
+    const continued = testContinuedTablePassage({ docId: "new", page: 3 });
+    expect(build({ provided: [continued] })).toContain(
+      `ページ="3" 表の見出し="${TABLE_ROWS.header}">\n${TABLE_ROWS.land}`
+    );
+  });
+
+  it("見出しの行が本文にある箇所にも、同じ札を付ける（どの行が見出しかを、AIに選ばせない）", () => {
+    const whole = testTablePassage({ docId: "new", page: 3 });
+    expect(build({ provided: [whole] })).toContain(
+      `ページ="3" 表の見出し="${TABLE_ROWS.header}">\n建物等のルール`
+    );
+  });
+
+  it("見出しの行が2つあって決められない箇所には、札を付けない", () => {
+    const unsure = testContinuedTablePassage({
+      docId: "new",
+      page: 3,
+      tableHeaders: [TABLE_ROWS.header, TABLE_ROWS.otherHeader],
+    });
+    expect(build({ provided: [unsure] })).toContain(
+      `ページ="3">\n${TABLE_ROWS.land}`
+    );
+  });
+
+  it("見出しの一覧に無い箇所の表には、札を付けない", () => {
+    const plain = testPassage({
+      id: "new-p3",
+      docId: "new",
+      page: 3,
+      text: TABLE_ROWS.land,
+    });
+    expect(build({ provided: [plain] })).toContain(
+      `ページ="3">\n${TABLE_ROWS.land}`
+    );
+  });
+
+  it("表の見出しの札の中の引用符やタグは、札がこわれない形にする", () => {
+    const quoted = testContinuedTablePassage({
+      docId: "new",
+      tableHeaders: ['項目 | "1日目" | <2日目>'],
+    });
+    expect(build({ provided: [quoted] })).toContain(
+      '表の見出し="項目 | &quot;1日目&quot; | &lt;2日目&gt;">'
+    );
+  });
+
+  it("表の読み方を、決まりに入れる", () => {
+    const { system } = buildParts();
+    expect(system).toContain("## 表の読み方");
+    // セルの区切りは、答えに書かせない。
+    expect(system).toContain("「|」は資料の文字ではないので、答えには書かない");
+    // 列に当てはめてよいのは、札の見出しの行と、セルの数が同じ行だけ。
+    expect(system).toContain("セルが見出しの行と同じ順に並んでいる");
+    expect(system).toContain("どの列の値かは、札「表の見出し」だけで決める");
+    expect(system).toContain(
+      "札「表の見出し」の無い箇所の表は、どの列の値かを決められない"
+    );
+    expect(system).toContain("どれか1つの列（地区など）のものとして書かない");
+    expect(system).toContain("注記のとおりに書いてよい");
+    // 機械の検査と対になっている決まり（札と注記は、引用にできない）。
+    expect(system).toContain("札の中身は、引用には使わない");
+    expect(system).toContain("〔 〕で囲まれた所は");
+    expect(system).toContain("引用には入れない");
   });
 
   it("箇所を、古い資料から新しい資料の順に並べる", () => {

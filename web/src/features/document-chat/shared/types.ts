@@ -120,7 +120,11 @@ export type DocumentChatSearchConfig = {
   /** どの質問にも必ず渡す箇所（最新の案の概要、経緯、問合せ先など）。 */
   pinnedPassageIds: readonly string[];
   synonyms: readonly DocumentChatSynonym[];
-  /** 表の行を引用したとき、根拠の欄で列の見出しを添えるための一覧。 */
+  /**
+   * 表の見出しの行の一覧。次の3つに使う。
+   * 根拠の欄で、表の行の引用に列の見出しを添える／AIに渡す箇所に、表の見出しの札を付ける／
+   * 検査が照らす文に、見出しの行を足す。
+   */
   tableHeaders?: readonly DocumentChatTableHeader[];
 };
 
