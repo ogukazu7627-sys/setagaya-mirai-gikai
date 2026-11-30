@@ -10,18 +10,14 @@ import {
 import {
   spanOf,
   TABLE_ROWS,
+  testContinuedTablePassage,
   testPassage,
   testTablePassage,
 } from "./test-helpers";
 import type { Passage } from "./types";
 
 const rules = testTablePassage();
-/** 表が前の箇所から続いていて、見出しの行が本文に無い箇所。 */
-const continued = testPassage({
-  id: "d1-p1-4",
-  text: TABLE_ROWS.land,
-  tableHeaders: [TABLE_ROWS.header],
-});
+const continued = testContinuedTablePassage();
 
 const cellsOf = (passage: Passage, words: string, limit = 240) =>
   quotedCells(passage, spanOf(passage.text, words), limit);
@@ -216,7 +212,7 @@ describe("quotedCells（列の見出し）", () => {
   });
 
   it("列の数が同じ見出しが2つある箇所では、すぐ上の表の見出しを選ぶ", () => {
-    const first = "項目 | 現行 | 変更後";
+    const first = TABLE_ROWS.otherHeader;
     const two = testPassage({
       text: [
         first,
@@ -249,6 +245,17 @@ describe("quotedCells（列の見出し）", () => {
     expect(headersOf(apart, "03-0000-0000")).toEqual(["", "", ""]);
   });
 
+  it("頭の表が前の箇所から続いていても、表でない行をはさんだ先の表には、その見出しを添えない", () => {
+    const mixed = testContinuedTablePassage({
+      text: [
+        TABLE_ROWS.land,
+        "問合せ先",
+        "街づくり課 | 赤堀 | 03-0000-0000",
+      ].join("\n"),
+    });
+    expect(headersOf(mixed, "03-0000-0000")).toEqual(["", "", ""]);
+  });
+
   it("箇所の頭から続いていない表には、前の箇所の見出しを添えない", () => {
     const later = testPassage({
       text: ["問合せ先", "街づくり課 | 赤堀 | 03-0000-0000"].join("\n"),
@@ -260,7 +267,7 @@ describe("quotedCells（列の見出し）", () => {
   it("前の箇所から続く表の見出しが、同じ列の数で2つあれば、どちらも添えない", () => {
     const unsure = testPassage({
       text: TABLE_ROWS.land,
-      tableHeaders: [TABLE_ROWS.header, "項目 | 現行 | 変更後"],
+      tableHeaders: [TABLE_ROWS.header, TABLE_ROWS.otherHeader],
     });
     expect(headersOf(unsure, "既存樹木の保全に努める")).toEqual(["", "", ""]);
   });

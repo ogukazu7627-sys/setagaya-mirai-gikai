@@ -48,6 +48,8 @@ export const TABLE_ROWS = {
     "⑦建築物等の高さの最高限度 絶対高さ制限 | ・現在の制限のまま（10m） | ・基本は、現在の制限のまま（10m）・別表に示す要件に適合する場合は、25m",
   /** 表が次の箇所に続いたときの、続きの行。 */
   land: "⑥土地の利用に関する事項 | ・既存樹木を保全する | ・既存樹木の保全に努める",
+  /** 列の数が同じ、別の表の見出しの行。 */
+  otherHeader: "項目 | 現行 | 変更後",
 } as const;
 
 /** 見出しの行のある表の箇所。 */
@@ -61,6 +63,18 @@ export function testTablePassage(overrides: Partial<Passage> = {}): Passage {
       TABLE_ROWS.ratio,
       TABLE_ROWS.height,
     ].join("\n"),
+    tableHeaders: [TABLE_ROWS.header],
+    ...overrides,
+  });
+}
+
+/** 表が前の箇所から続いていて、見出しの行が本文に無い箇所。 */
+export function testContinuedTablePassage(
+  overrides: Partial<Passage> = {}
+): Passage {
+  return testPassage({
+    id: "d1-p1-4",
+    text: TABLE_ROWS.land,
     tableHeaders: [TABLE_ROWS.header],
     ...overrides,
   });
