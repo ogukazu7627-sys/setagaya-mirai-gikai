@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createDocumentChatRoutes } from "@/features/document-chat/server/create-routes";
 import { documentChatKnowledge } from "@/features/document-chat/server/knowledge";
-import { sameVerdictForAll } from "@/features/document-chat/shared/meaning-check";
+import { toMeaningCheckOutput } from "@/features/document-chat/shared/meaning-check";
 import { excerptOf } from "@/features/document-chat/shared/resolve-answer";
 import type { ModelAnswer } from "@/features/document-chat/shared/schemas";
 
@@ -49,7 +49,7 @@ const routes = createDocumentChatRoutes(knowledge, {
   },
   // 検査役のAIのかわりに、どの文も「書かれている」と返す（見本の答えは、資料の文そのままなので）。
   checkMeaning: async ({ sentences }) =>
-    sameVerdictForAll(sentences.length, "supported"),
+    toMeaningCheckOutput(sentences.map(() => "supported")),
 });
 
 export async function POST(request: Request) {

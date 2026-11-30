@@ -9,12 +9,14 @@ import {
   retrieveAgain,
 } from "../shared/knowledge";
 import {
+  type CheckedAnswer,
   type CheckMeaning,
+  isMeaningProblem,
+  type MeaningCheckInput,
   resolveAnswerWithMeaningCheck,
 } from "../shared/meaning-check";
 import {
   type ResolveContext,
-  type ResolvedAnswer,
   resolveGenerationFailure,
 } from "../shared/resolve-answer";
 import {
@@ -23,7 +25,6 @@ import {
   type ModelAnswer,
 } from "../shared/schemas";
 import type { ChatAnswer, Passage } from "../shared/types";
-import { buildMeaningCheckPrompt } from "./meaning-prompt";
 import { type AnswerRetry, buildAnswerPrompt } from "./prompt";
 
 export type GenerateParams = {
@@ -37,15 +38,10 @@ export type GenerateParams = {
   provided: readonly Passage[];
 };
 
-export type MeaningCheckParams = {
-  /** 検査役のAIへの決まり。 */
-  system: string;
-  /** 答えが引用した箇所と、答えの文（どちらもデータ）。 */
-  prompt: string;
+/** 検査役に渡すもの。答えの文と、引用した箇所だけ（質問や、これまでのやりとりは入れない）。 */
+export type MeaningCheckParams = MeaningCheckInput & {
   userId: string;
   sessionId: string;
-  /** 検査にかける文。AIを使わない見本が、返事を作るのに使う。 */
-  sentences: readonly string[];
 };
 
 export type DocumentChatDeps = {
@@ -152,26 +148,31 @@ export function createDocumentChatRoutes(
       });
 
     /**
-     * 検査役のAIを呼ぶ。呼べなかったとき（失敗・利用上限）は null を返し、
-     * 失敗の種類だけをログに残す（答えの文は出さない）。
+     * 検査役のAIを呼ぶ。呼べなかったとき（失敗・時間切れ・利用上限）は null を返し、
+     * 呼べなかったことと失敗の種類だけをログに残す（答えの文は出さない）。
+     * 一度呼べなかったら、この質問の中ではもう呼ばない（書き直した答えの検査で、もう一度待たないため）。
      */
+    let meaningCheckDown = false;
     const checkMeaning: CheckMeaning = async (input) => {
+      if (meaningCheckDown) return null;
       try {
         return await deps.checkMeaning({
-          ...buildMeaningCheckPrompt({ ...input, documents: topic.documents }),
+          ...input,
           userId: user.id,
           sessionId,
-          sentences: input.sentences,
         });
       } catch (error) {
-        if (!deps.isBudgetError(error))
+        meaningCheckDown = true;
+        if (deps.isBudgetError(error))
+          console.warn("Document chat meaning check skipped", "limit");
+        else
           console.error("Document chat meaning check failed", errorKind(error));
         return null;
       }
     };
 
-    /** AIの返事を、機械の検査と意味の検査にかける。 */
-    const check = (model: ModelAnswer, found: Retrieved) =>
+    /** AIの返事を、機械の検査と意味の検査にかけて、画面に出してよい答えにする。 */
+    const resolveChecked = (model: ModelAnswer, found: Retrieved) =>
       resolveAnswerWithMeaningCheck(model, context(found), checkMeaning);
 
     /**
@@ -181,24 +182,27 @@ export function createDocumentChatRoutes(
      */
     const rewrite = async (
       found: Retrieved,
-      first: ResolvedAnswer & { model: ModelAnswer }
+      first: CheckedAnswer,
+      retry: AnswerRetry
     ): Promise<Response> => {
       const firstJson = (extra: string[]) =>
         answerJson(first.answer, [...first.diagnostics, ...extra]);
-      if (!first.inspection) return firstJson([]);
       let model: ModelAnswer;
       try {
-        model = await generate(found, false, {
-          answer: first.model.answer,
-          inspection: first.inspection,
-        });
+        model = await generate(found, false, retry);
       } catch (error) {
         if (!deps.isBudgetError(error))
           console.error("Document chat rewrite failed", errorKind(error));
         return firstJson(["rewrite failed"]);
       }
-      const second = await check(model, found);
-      if (second.answer.status !== "answered") {
+      const second = await resolveChecked(model, found);
+      // 検査役が止めた答えの書き直しは、もう一度検査役に確かめてもらえたときだけ出す。
+      // 検査役を呼べず、言葉の重なりだけで通ったものは出さない（資料の言葉のまま意味を変えた文は、
+      // 言葉の重なりでは止まらない。書き直しは資料の言葉に寄るので、なおさら通りやすい）。
+      const unconfirmed =
+        second.meaningUnavailable === true &&
+        retry.inspection.problems.some(isMeaningProblem);
+      if (second.answer.status !== "answered" || unconfirmed) {
         console.warn(
           "Document chat rewrite withheld",
           second.diagnostics.join(", ") || model.kind
@@ -235,7 +239,7 @@ export function createDocumentChatRoutes(
           retrieveAgain(knowledge, found, model.searchQueries),
           false
         );
-      const resolved = await check(model, found);
+      const resolved = await resolveChecked(model, found);
       if (!resolved.inspection)
         return answerJson(resolved.answer, resolved.diagnostics);
       // どの検査で止めたかだけを残す（質問や答えの中身は出さない）。
@@ -243,7 +247,10 @@ export function createDocumentChatRoutes(
         "Document chat answer withheld",
         resolved.diagnostics.join(", ")
       );
-      return rewrite(found, { ...resolved, model });
+      return rewrite(found, resolved, {
+        answer: model.answer,
+        inspection: resolved.inspection,
+      });
     };
 
     return answerFrom(retrieve(knowledge, question, history), true);

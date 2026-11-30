@@ -28,7 +28,10 @@ type CallKind<T> = {
   promptName: string;
   dailyLimit: number;
   schema: z.ZodType<T>;
-  /** これより長くかかったら、あきらめる。 */
+  /**
+   * これより長くかかったら、あきらめる。
+   * 打ち切った呼び出しは、使った量が分からないので記録されない（1日の回数にも費用にも数えられない）。
+   */
   timeoutMs?: number;
 };
 
@@ -45,15 +48,18 @@ const ANSWER: CallKind<ModelAnswer> = {
 /**
  * 意味の検査の呼び出し。1つの質問で、最初の答えと書き直した答えの最大2回呼ぶ。
  * 回数の上限に達したときや、返事が遅いときは、言葉の重なりの検査で判定する（答えは止めない）。
+ * 答えの呼び出しのあとにしか呼ばないので、回数が答えの呼び出しをこえることはない。
+ * 入力は引用した箇所と答えの文だけ、出力は文の数だけの判定なので、ふつうは数秒で返る。
+ * API の制限時間（60秒）の中で、答えの呼び出しの分を残せるように、待つのは12秒までにしている。
  */
 const MEANING_CHECK: CallKind<MeaningCheckOutput> = {
   promptName: "document-chat-meaning-check",
   dailyLimit: 80,
   schema: meaningCheckSchema,
-  timeoutMs: 20_000,
+  timeoutMs: 12_000,
 };
 
-export type GenerateAnswerParams = {
+export type DocumentChatCallParams = {
   system: string;
   prompt: string;
   userId: string;
@@ -65,18 +71,15 @@ export type GenerateAnswerParams = {
 /** AIを1回呼ぶ。会話の中身は記録しない（使った量だけを記録する）。 */
 async function generate<T>(
   kind: CallKind<T>,
-  params: GenerateAnswerParams
+  params: DocumentChatCallParams
 ): Promise<T> {
   const { userId } = params;
-  if (!(await isWithinDailyCostLimit(userId, env.chat.dailyUserCostLimitUsd)))
-    throw new ChatError(ChatErrorCode.DAILY_COST_LIMIT_REACHED);
-  if (
-    !(await isWithinDailyPromptUsageLimit(
-      userId,
-      kind.promptName,
-      kind.dailyLimit
-    ))
-  )
+  const [withinCost, withinCount] = await Promise.all([
+    isWithinDailyCostLimit(userId, env.chat.dailyUserCostLimitUsd),
+    isWithinDailyPromptUsageLimit(userId, kind.promptName, kind.dailyLimit),
+  ]);
+  if (!withinCost) throw new ChatError(ChatErrorCode.DAILY_COST_LIMIT_REACHED);
+  if (!withinCount)
     throw new ChatError(ChatErrorCode.DAILY_REQUEST_LIMIT_REACHED);
 
   const model = params.model ?? DEFAULT_INTERVIEW_CHAT_MODEL;
@@ -131,14 +134,14 @@ async function generate<T>(
 
 /** 資料の箇所をもとにした、1回の答え。 */
 export function generateDocumentAnswer(
-  params: GenerateAnswerParams
+  params: DocumentChatCallParams
 ): Promise<ModelAnswer> {
   return generate(ANSWER, params);
 }
 
 /** 答えの文を、引用した箇所の文と読み比べる、1回の検査。 */
 export function checkDocumentAnswerMeaning(
-  params: GenerateAnswerParams
+  params: DocumentChatCallParams
 ): Promise<MeaningCheckOutput> {
   return generate(MEANING_CHECK, params);
 }

@@ -1,9 +1,13 @@
 import {
-  citedPassages,
-  claimSentences,
+  type AnswerProblem,
+  inspectMechanically,
+  inspectUnchecked,
+  inspectWithMeaning,
+  inspectWithOverlap,
   type ResolveContext,
   type ResolvedAnswer,
-  resolveAnswerWithDiagnostics,
+  resolveFixedKind,
+  resolveInspected,
 } from "./resolve-answer";
 import type {
   MeaningCheckOutput,
@@ -24,22 +28,33 @@ import type { Passage } from "./types";
  */
 
 export type MeaningCheckInput = {
-  /** 答えの文。1文ずつ（claimSentences の並び）。 */
+  /** 答えの文。1文ずつ。 */
   sentences: string[];
   /** 答えが引用した箇所（引用がそのままの文字であると確かめたもの）。 */
   cited: Passage[];
 };
 
-/**
- * 検査役のAIを呼ぶ。
- * かけられなかったとき（AIを呼べない・利用上限・返事の形が合わない）は、null を返す。
- */
+/** 検査役のAIを呼ぶ。呼べなかったとき（失敗・時間切れ・利用上限）は、null を返す。 */
 export type CheckMeaning = (
   input: MeaningCheckInput
 ) => Promise<MeaningCheckOutput | null>;
 
-/** 意味の検査をかけられず、言葉の重なりで判定したことを示す、検査の結果の印。 */
+/** 意味の検査をかけられず、言葉の重なりで判定したことを示す、検査の覚え書き。 */
 export const MEANING_UNAVAILABLE = "meaning unavailable";
+
+export type CheckedAnswer = ResolvedAnswer & {
+  /** 検査役を呼べず、かわりに言葉の重なりで判定した。 */
+  meaningUnavailable?: true;
+};
+
+/** 判定の並びを、検査役の返事の形（番号は1から）にする。readMeaningVerdicts の逆。 */
+export function toMeaningCheckOutput(
+  verdicts: readonly MeaningVerdict[]
+): MeaningCheckOutput {
+  return {
+    verdicts: verdicts.map((verdict, index) => ({ n: index + 1, verdict })),
+  };
+}
 
 /**
  * 検査役の返事を、文の並びどおりの判定にする。
@@ -47,10 +62,10 @@ export const MEANING_UNAVAILABLE = "meaning unavailable";
  * （一部の文だけの判定で、答えを通さないため）。
  */
 export function readMeaningVerdicts(
-  output: MeaningCheckOutput | null,
+  output: MeaningCheckOutput,
   count: number
 ): MeaningVerdict[] | null {
-  if (!output || output.verdicts.length !== count) return null;
+  if (output.verdicts.length !== count) return null;
   const byNumber = new Map(
     output.verdicts.map(({ n, verdict }) => [n, verdict])
   );
@@ -68,51 +83,48 @@ export function readMeaningVerdicts(
  *
  * 1. 機械の検査（引用・数字・日付・言い切り・だれの言葉か・長さとリンク）。外れたら、そこで止める。
  * 2. 通った答えだけを、意味の検査にかける。「書かれていない」とされた文が1つでもあれば、止める。
- * 3. 意味の検査をかけられなかったときは、言葉の重なり（1文ごと5割・ぜんたい6割）で判定する。
+ *    検査役の返事を、答えの文と1つずつ結べなかったとき（数や番号が合わない）も、止める。
+ * 3. 検査役を呼べなかったときは、言葉の重なり（1文ごと5割・ぜんたい6割）で判定する。
+ *    このときは、答えを出していても、検査の覚え書きに「meaning unavailable」が入る。
  */
 export async function resolveAnswerWithMeaningCheck(
   model: ModelAnswer,
   context: ResolveContext,
   checkMeaning: CheckMeaning
-): Promise<ResolvedAnswer> {
-  const mechanical = resolveAnswerWithDiagnostics(model, context, {
-    by: "numbers",
-  });
-  if (mechanical.answer.status !== "answered") return mechanical;
+): Promise<CheckedAnswer> {
+  const fixed = resolveFixedKind(model, context);
+  if (fixed) return fixed;
 
-  const sentences = claimSentences(model.answer);
-  const verdicts =
-    sentences.length === 0
-      ? []
-      : readMeaningVerdicts(
-          await checkMeaning({
-            sentences,
-            cited: citedPassages(mechanical.answer.sources, context.provided),
-          }),
-          sentences.length
-        );
-  if (verdicts)
-    return resolveAnswerWithDiagnostics(model, context, {
-      by: "meaning",
-      verdicts,
-    });
+  const mechanical = inspectMechanically(model, context);
+  const { sentences, cited } = mechanical;
+  // 機械の検査で外れた答えと、照らす文の無い答え（評価をことわる決まった1文だけ）は、検査役にかけない。
+  if (mechanical.problems.length > 0 || sentences.length === 0)
+    return resolveInspected(model, context, mechanical);
 
-  const fallback = resolveAnswerWithDiagnostics(model, context);
-  return {
-    ...fallback,
-    diagnostics: [...fallback.diagnostics, MEANING_UNAVAILABLE],
-  };
+  const output = await checkMeaning({ sentences, cited });
+  if (!output) {
+    const byOverlap = resolveInspected(
+      model,
+      context,
+      inspectWithOverlap(mechanical)
+    );
+    return {
+      ...byOverlap,
+      diagnostics: [...byOverlap.diagnostics, MEANING_UNAVAILABLE],
+      meaningUnavailable: true,
+    };
+  }
+  const verdicts = readMeaningVerdicts(output, sentences.length);
+  return resolveInspected(
+    model,
+    context,
+    verdicts
+      ? inspectWithMeaning(mechanical, verdicts)
+      : inspectUnchecked(mechanical)
+  );
 }
 
-/** どの文にも同じ判定を付けた、検査役の返事（AIを使わない見本と、テストで使う）。 */
-export function sameVerdictForAll(
-  count: number,
-  verdict: MeaningVerdict
-): MeaningCheckOutput {
-  return {
-    verdicts: Array.from({ length: count }, (_, index) => ({
-      n: index + 1,
-      verdict,
-    })),
-  };
+/** 検査役が止めた（書かれていないと判定した、または1文ずつ確かめられなかった）ことを示す外れか。 */
+export function isMeaningProblem(problem: AnswerProblem) {
+  return problem.code === "meaning" || problem.code === "meaning_unchecked";
 }

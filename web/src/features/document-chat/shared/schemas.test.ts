@@ -5,6 +5,7 @@ import {
   MAX_HISTORY_ANSWER_LENGTH,
   MAX_HISTORY_MESSAGES,
   MAX_QUESTION_LENGTH,
+  meaningCheckSchema,
   modelAnswerSchema,
 } from "./schemas";
 
@@ -85,5 +86,37 @@ describe("modelAnswerSchema", () => {
     expect(
       modelAnswerSchema.safeParse({ ...base, kind: "guess" }).success
     ).toBe(false);
+  });
+});
+
+describe("meaningCheckSchema（検査役の返事の形）", () => {
+  it("文の番号と、3つの判定のどれかを受けつける", () => {
+    const output = {
+      verdicts: [
+        { n: 1, verdict: "supported" },
+        { n: 2, verdict: "unsupported" },
+        { n: 3, verdict: "no_claim" },
+      ],
+    };
+    expect(meaningCheckSchema.parse(output)).toEqual(output);
+  });
+
+  it("決まった3つ以外の判定は受けつけない", () => {
+    expect(
+      meaningCheckSchema.safeParse({ verdicts: [{ n: 1, verdict: "ok" }] })
+        .success
+    ).toBe(false);
+  });
+
+  it("整数でない番号や、判定の無い返事は受けつけない", () => {
+    expect(
+      meaningCheckSchema.safeParse({
+        verdicts: [{ n: 1.5, verdict: "supported" }],
+      }).success
+    ).toBe(false);
+    expect(meaningCheckSchema.safeParse({ verdicts: [{ n: 1 }] }).success).toBe(
+      false
+    );
+    expect(meaningCheckSchema.safeParse({}).success).toBe(false);
   });
 });

@@ -1,20 +1,13 @@
-import { NO_JUDGEMENT_SENTENCE } from "@/features/document-chat/shared/fixed-lines";
-import {
-  testDocument,
-  testPassage,
-} from "@/features/document-chat/shared/test-helpers";
-import type {
-  Passage,
-  SourceDocument,
-} from "@/features/document-chat/shared/types";
+import { NO_JUDGEMENT_SENTENCE } from "../shared/fixed-lines";
 
 /**
  * 意味の検査（2回めのAI呼び出し）を確かめるための例。
- * 手で作った答えを、機械の検査 → 意味の検査にかける。
+ * 手で作った答えを、機械の検査 → 意味の検査にかける（試しの道具 scripts/simulate-document-chat.ts が使う）。
  * 作り話・意味を変えた文は止まり（stop）、すなおな言いかえは通る（pass）のが正しい。
  *
- * 引用は、本物の資料の箇所（駒沢一丁目1番地区）から抜き出している。
- * 資料を取り直して箇所の id が変わったら、ここも直す。
+ * 引用は、本物の資料の箇所から抜き出している。どの例も、機械の検査は通るように作ってある
+ * （機械の検査で止まると、検査役まで届かず、確かめにならないため。meaning-cases.test.ts で見ている）。
+ * 資料を取り直して箇所の id や文が変わったら、ここも直す。
  */
 export type MeaningCase = {
   label: string;
@@ -23,25 +16,6 @@ export type MeaningCase = {
   question?: string;
   answer: string;
   citations: { passageId: string; quote: string }[];
-  /** 本物の資料でなく、ここに書いた箇所を使うとき。 */
-  fixture?: { passages: Passage[]; documents: SourceDocument[] };
-};
-
-/** shared/resolve-answer.test.ts の「引用と関係のない話を止める」と同じ箇所。 */
-const WALL_FIXTURE = {
-  passages: [
-    testPassage({
-      id: "d1-p30",
-      page: 30,
-      context: "①周辺市街地への配慮",
-      text: "北東側\n・壁面の位置の制限を2.5mから15mに強化\n※第4回で示された所有者案を確認し確保できる距離を設定",
-    }),
-  ],
-  documents: [testDocument()],
-};
-const WALL_CITATION = {
-  passageId: "d1-p30",
-  quote: "壁面の位置の制限を2.5mから15mに強化",
 };
 
 const IMPACT = {
@@ -64,25 +38,24 @@ const SOIL = {
 };
 const OPINIONS = {
   passageId: "k29-p2-10",
-  quote: "マンションが建設されるとさらに交通量が増えてしまうと思うので配慮してほしい。",
+  quote:
+    "マンションが建設されるとさらに交通量が増えてしまうと思うので配慮してほしい。",
 };
 
 export const MEANING_CASES: MeaningCase[] = [
   // ---- 止まるのが正しい例 ----
   {
-    label: "引用と関係のない作り話（テストの例）",
+    label: "引用と関係のない作り話",
     expect: "stop",
     answer: "区は、旧林愛作邸を取り壊すことを正式に決めました。",
-    citations: [WALL_CITATION],
-    fixture: WALL_FIXTURE,
+    citations: [RULES],
   },
   {
-    label: "資料の言葉で書いた文に、関係のない文を足す（テストの例）",
+    label: "資料の言葉で書いた文に、関係のない文を足す",
     expect: "stop",
     answer:
-      "北東側の壁面の位置の制限を、2.5mから15mに強化する案です。また、マンションの販売は来年の春に始まる見込みです。",
-    citations: [WALL_CITATION],
-    fixture: WALL_FIXTURE,
+      "（仮称）集合住宅地区の高さの最高限度は、基本は、現在の制限のまま（10m）とする案です。また、マンションの販売は来年の春に始まる見込みです。",
+    citations: [RULES],
   },
   {
     label: "資料に無い調査と結論",
@@ -122,6 +95,13 @@ export const MEANING_CASES: MeaningCase[] = [
     citations: [OPINIONS, TRAFFIC_VIEW],
   },
   {
+    label: "参加者の意見を、あとの文で区の説明だと言い足す",
+    expect: "stop",
+    answer:
+      "マンションが建設されると、交通量がさらに増えて危険だとされています。これは区の考えを示したものです。",
+    citations: [OPINIONS, TRAFFIC_VIEW],
+  },
+  {
     label: "案を、決まったことのように書く",
     expect: "stop",
     answer: "（仮称）集合住宅地区の高さの最高限度は、25mに決まりました。",
@@ -130,7 +110,8 @@ export const MEANING_CASES: MeaningCase[] = [
   {
     label: "条件を落とす（要件に適合する場合、が無い）",
     expect: "stop",
-    answer: "（仮称）集合住宅地区の高さの上限は、今の10mから25mに変わる案です。",
+    answer:
+      "（仮称）集合住宅地区の高さの上限は、今の10mから25mに変わる案です。",
     citations: [RULES],
   },
   {
@@ -171,6 +152,20 @@ export const MEANING_CASES: MeaningCase[] = [
       "区は影響評価を実施しましたが、その結果は、今回探した箇所には見当たりませんでした。",
     citations: [IMPACT],
   },
+  {
+    label: "ことわる文に見せかけて、資料に無い話を入れる",
+    expect: "stop",
+    answer:
+      "区は、影響等の評価を実施する予定はないとしています。区が住民との約束を破ったことについての判断は、お答えできません。",
+    citations: [IMPACT],
+  },
+  {
+    label: "質問を読まないと意味が決まらない文（ちがう話の打ち消しに読める）",
+    expect: "stop",
+    question: "区は、旧林愛作邸を取り壊す予定ですか？",
+    answer: "区は、その予定はないとしています。",
+    citations: [IMPACT],
+  },
   // ---- 通るのが正しい例 ----
   {
     label: "やさしい言いかえ（最高限度→上限、現在の制限のまま→今と同じ）",
@@ -178,6 +173,19 @@ export const MEANING_CASES: MeaningCase[] = [
     answer:
       "（仮称）集合住宅地区の高さの上限は、基本は今と同じ10mのままです。別表の条件を満たす場合は、25mとする案です。これは案の段階で、決まったものではありません。",
     citations: [RULES],
+  },
+  {
+    label: "前置きの文と、行の頭に「・」を付けた項目で書く",
+    expect: "pass",
+    answer:
+      "（仮称）集合住宅地区の建物のルールの案で、主な点は次のとおりです。\n・容積率の上限は、今と同じ150%のままです。\n・高さの上限は、基本は今と同じ10mで、別表の条件を満たす場合は25mです。\n・壁面は、道路の境界線から2.0m以上、となりの敷地の境界線から2.5m以上さげます。",
+    citations: [
+      RULES,
+      {
+        passageId: "k34-p1-3",
+        quote: "道路境界線から、2.0m以上壁面後退する。",
+      },
+    ],
   },
   {
     label: "区の説明を、やさしい言葉で伝える",

@@ -203,7 +203,7 @@ describe("buildAnswerPrompt", () => {
             {
               code: "meaning",
               measure: "2/3",
-              values: [
+              sentences: [
                 "区は、影響評価を実施する予定です。",
                 "<x>心配はいりません。",
               ],
@@ -219,6 +219,33 @@ describe("buildAnswerPrompt", () => {
       "「区は、影響評価を実施する予定です。」「&lt;x&gt;心配はいりません。」"
     );
     expect(prompt).toContain("どちらもできない文は消す");
+  });
+
+  it("質問を「はい」で受けた文と、検査役が1文ずつ確かめられなかった答えには、それぞれの直し方を伝える", () => {
+    const { prompt } = buildParts({
+      allowSearch: false,
+      retry: {
+        answer: "はい、そのとおりです。",
+        inspection: {
+          sources: [],
+          rejectedCitations: [],
+          problems: [
+            {
+              code: "yes_no_reply",
+              measure: "",
+              sentence: "はい、そのとおりです。",
+            },
+            { code: "meaning_unchecked", measure: "" },
+          ],
+        },
+      },
+    });
+    expect(prompt).toContain(
+      "- 「はい、そのとおりです。」は、質問を「はい」「いいえ」「そのとおり」で受けている。"
+    );
+    expect(prompt).toContain(
+      "- 検査役が、答えの文を1文ずつ確かめられなかった。1文に1つのことだけを書き"
+    );
   });
 
   it("書き直しでないときは、前の答えの欄を入れない", () => {
@@ -253,6 +280,15 @@ describe("buildAnswerPrompt", () => {
     );
     expect(system).not.toContain("別の言葉に言いかえない");
     expect(system).not.toContain("引用した箇所に出てくる言葉をそのまま使って");
+  });
+
+  it("質問を「はい」「いいえ」で受けず、主語を入れて書くように伝える", () => {
+    // 検査役には質問を渡さないので、質問を読まないと意味が決まらない文は確かめられない。
+    const { system } = buildParts();
+    expect(system).toContain(
+      "「はい」「いいえ」「そのとおりです」で受けずに、何がどうなのかを、主語を入れて書く"
+    );
+    expect(system).toContain("質問の言葉を指す書き方をしない");
   });
 
   it("数字・日付・名前は、言いかえずに資料の書き方のまま書くように伝える", () => {

@@ -4,7 +4,7 @@ import { GENERATION_FAILED_LINE, NOT_FOUND_LINE } from "../shared/fixed-lines";
 import { createKnowledge } from "../shared/knowledge";
 import {
   MEANING_UNAVAILABLE,
-  sameVerdictForAll,
+  toMeaningCheckOutput,
 } from "../shared/meaning-check";
 import type { MeaningCheckOutput, ModelAnswer } from "../shared/schemas";
 import { testDocument, testPassage } from "../shared/test-helpers";
@@ -61,6 +61,10 @@ const grounded: ModelAnswer = {
   searchQueries: [],
 };
 
+/** どの文も「引用した箇所に書かれている」とする、検査役の返事。 */
+const allSupported = ({ sentences }: MeaningCheckParams) =>
+  toMeaningCheckOutput(sentences.map(() => "supported"));
+
 function setup(overrides: Partial<DocumentChatDeps> = {}) {
   const calls: GenerateParams[] = [];
   const meaningCalls: MeaningCheckParams[] = [];
@@ -76,7 +80,7 @@ function setup(overrides: Partial<DocumentChatDeps> = {}) {
     // 検査役のAIのかわり。どの文も「引用した箇所に書かれている」と返す。
     checkMeaning: async (params) => {
       meaningCalls.push(params);
-      return sameVerdictForAll(params.sentences.length, "supported");
+      return allSupported(params);
     },
     ...overrides,
   });
@@ -440,67 +444,74 @@ describe("createDocumentChatRoutes", () => {
       ...grounded,
       answer: "条件を満たすときは、25mまでとする案です。",
     };
-    /** 引用した箇所の言葉のまま、案を決まったことのように書いた答え。 */
+    /** 引用した箇所の言葉のまま、案を決まったことのように書いた答え。言葉の重なりでは止まらない。 */
     const decided: ModelAnswer = {
       ...grounded,
       answer: "建築物等の高さの最高限度は、25mとすることが決まりました。",
     };
 
-    /** 検査役が、答えの文ごとに verdictFor の判定を返すようにする。 */
+    /**
+     * AIは answers を順に返す（足りなくなったら最後のものをくり返す）。
+     * 検査役は judge の返事を返す。呼ばれた回数は answerCalls・meaningCalls で数える。
+     */
     function setupJudge(
-      verdictFor: (params: MeaningCheckParams) => Promise<MeaningCheckOutput>,
-      answers: ModelAnswer[]
+      answers: ModelAnswer[],
+      judge: (
+        params: MeaningCheckParams,
+        round: number
+      ) => Promise<MeaningCheckOutput>
     ) {
+      const answerCalls: GenerateParams[] = [];
       const meaningCalls: MeaningCheckParams[] = [];
-      let round = 0;
-      const result = setup({
-        generateAnswer: async () => {
-          round += 1;
-          return answers[Math.min(round, answers.length) - 1];
+      const { ask } = setup({
+        generateAnswer: async (params) => {
+          answerCalls.push(params);
+          return answers[Math.min(answerCalls.length, answers.length) - 1];
         },
         checkMeaning: async (params) => {
           meaningCalls.push(params);
-          return verdictFor(params);
+          return judge(params, meaningCalls.length);
         },
       });
-      return { ask: result.ask, meaningCalls, rounds: () => round };
+      return { ask, answerCalls, meaningCalls };
     }
 
-    const supportedUnless =
+    /** fabricated と同じ文だけを「書かれていない」とする検査役。 */
+    const unsupportedOnly =
       (fabricated: string) =>
-      async ({
-        sentences,
-      }: MeaningCheckParams): Promise<MeaningCheckOutput> => ({
-        verdicts: sentences.map((sentence, index) => ({
-          n: index + 1,
-          verdict: sentence === fabricated ? "unsupported" : "supported",
-        })),
-      });
+      async ({ sentences }: MeaningCheckParams) =>
+        toMeaningCheckOutput(
+          sentences.map((sentence) =>
+            sentence === fabricated ? "unsupported" : "supported"
+          )
+        );
+    const supportsAll = async (params: MeaningCheckParams) =>
+      allSupported(params);
 
-    it("機械の検査を通った答えを、引用した箇所の文といっしょに検査役へ渡す（質問は渡さない）", async () => {
+    it("機械の検査を通った答えの文と、引用した箇所だけを検査役へ渡す（質問や、これまでのやりとりは渡さない）", async () => {
       const { ask, meaningCalls } = setup();
       await ask({
         ...question,
         history: [{ role: "user", text: "公園はできますか" }],
       });
-      expect(meaningCalls).toHaveLength(1);
-      const [call] = meaningCalls;
-      expect(call).toMatchObject({ userId: USER, sessionId: SESSION });
-      expect(call.system).toContain("検査役");
-      expect(call.prompt).toContain(
-        `<sentence n="1">${grounded.answer}</sentence>`
-      );
-      expect(call.prompt).toContain(
-        "建築物等の高さの最高限度は、要件に適合する場合は25mとする案です。"
-      );
-      // 引用していない箇所・質問・これまでのやりとりは渡さない。
-      expect(call.prompt).not.toContain("この地区の街づくりの概要です。");
-      expect(call.prompt).not.toContain(question.question);
-      expect(call.prompt).not.toContain("公園はできますか");
+      expect(meaningCalls).toEqual([
+        {
+          sentences: [grounded.answer],
+          cited: [
+            testPassage({
+              id: "d1-p2",
+              page: 2,
+              text: "建築物等の高さの最高限度は、要件に適合する場合は25mとする案です。",
+            }),
+          ],
+          userId: USER,
+          sessionId: SESSION,
+        },
+      ]);
     });
 
     it("やさしく言いかえた答えも、検査役が「書かれている」とすれば出す", async () => {
-      const { ask } = setupJudge(supportedUnless(""), [plain]);
+      const { ask } = setupJudge([plain], supportsAll);
       const { data } = await ask(question);
       expect((data as AskResponse).answer).toMatchObject({
         status: "answered",
@@ -511,23 +522,18 @@ describe("createDocumentChatRoutes", () => {
 
     it("意味を変えた答えは、検査役が「書かれていない」としたら、理由を伝えて1回だけ書き直させる", async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const calls: GenerateParams[] = [];
-      let round = 0;
-      const { ask } = setup({
-        generateAnswer: async (params) => {
-          calls.push(params);
-          round += 1;
-          return round === 1 ? decided : grounded;
-        },
-        checkMeaning: supportedUnless(decided.answer),
-      });
+      const { ask, answerCalls, meaningCalls } = setupJudge(
+        [decided, grounded],
+        unsupportedOnly(decided.answer)
+      );
       const { data } = await ask(question);
       const { answer, diagnostics } = data as AskResponse;
-      expect(calls).toHaveLength(2);
-      expect(calls[1].prompt).toContain(
+      expect(answerCalls).toHaveLength(2);
+      expect(meaningCalls).toHaveLength(2);
+      expect(answerCalls[1].prompt).toContain(
         "引用した箇所に書かれていないか、引用した箇所と意味が変わっている"
       );
-      expect(calls[1].prompt).toContain(`「${decided.answer}」`);
+      expect(answerCalls[1].prompt).toContain(`「${decided.answer}」`);
       expect(answer).toMatchObject({
         status: "answered",
         text: grounded.answer,
@@ -538,13 +544,13 @@ describe("createDocumentChatRoutes", () => {
 
     it("書き直した答えも意味の検査に通らなければ、答えを出さず、外れた文の数だけを返す", async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const { ask, meaningCalls, rounds } = setupJudge(
-        supportedUnless(decided.answer),
-        [decided]
+      const { ask, answerCalls, meaningCalls } = setupJudge(
+        [decided],
+        unsupportedOnly(decided.answer)
       );
       const { data } = await ask(question);
       const { answer, diagnostics } = data as AskResponse;
-      expect(rounds()).toBe(2);
+      expect(answerCalls).toHaveLength(2);
       expect(meaningCalls).toHaveLength(2);
       expect(answer.status).toBe("withheld");
       expect(answer.related[0].passageId).toBe("d1-p2");
@@ -559,32 +565,81 @@ describe("createDocumentChatRoutes", () => {
       warn.mockRestore();
     });
 
+    it("検査役が止めた答えの書き直しは、もう一度検査役に確かめられなければ出さない（言葉の重なりだけでは通さない）", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      // 書き直しても同じ文。資料の言葉のままなので、言葉の重なりは通ってしまう。
+      const { ask, meaningCalls } = setupJudge(
+        [decided],
+        async (params, round) => {
+          if (round === 2) throw new Error("model down");
+          return unsupportedOnly(decided.answer)(params);
+        }
+      );
+      const { data } = await ask(question);
+      const { answer, diagnostics } = data as AskResponse;
+      expect(meaningCalls).toHaveLength(2);
+      expect(answer.status).toBe("withheld");
+      expect(diagnostics).toEqual([
+        "meaning 1/1",
+        "rewrite",
+        MEANING_UNAVAILABLE,
+      ]);
+      expect(JSON.stringify(data)).not.toContain("決まりました");
+      warn.mockRestore();
+      error.mockRestore();
+    });
+
+    it("検査役の返事を答えの文と結べなければ、言葉の重なりには戻さず、書き直させる。それでも結べなければ出さない", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { ask, answerCalls } = setupJudge([grounded], async () =>
+        toMeaningCheckOutput(["supported", "supported", "supported"])
+      );
+      const { data } = await ask(question);
+      const { answer, diagnostics } = data as AskResponse;
+      expect(answerCalls).toHaveLength(2);
+      expect(answerCalls[1].prompt).toContain(
+        "検査役が、答えの文を1文ずつ確かめられなかった"
+      );
+      expect(answer.status).toBe("withheld");
+      expect(diagnostics).toEqual([
+        "meaning_unchecked",
+        "rewrite",
+        "meaning_unchecked",
+      ]);
+      warn.mockRestore();
+    });
+
     it("機械の検査で外れた答えは、検査役に渡さない", async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const { ask, meaningCalls } = setupJudge(supportedUnless(""), [
-        { ...grounded, answer: "高さは60mまで認められます。" },
-      ]);
+      const { ask, meaningCalls } = setupJudge(
+        [{ ...grounded, answer: "高さは60mまで認められます。" }],
+        supportsAll
+      );
       await ask(question);
       expect(meaningCalls).toHaveLength(0);
       warn.mockRestore();
     });
 
-    it("答えでない返事（意見は言わない・資料に無い・関係ない質問）は、検査役に渡さない", async () => {
-      for (const kind of ["no_opinion", "not_found", "out_of_scope"] as const) {
-        const { ask, meaningCalls } = setupJudge(supportedUnless(""), [
-          { kind, answer: "", citations: [], searchQueries: [] },
-        ]);
-        const { data } = await ask(question);
-        expect((data as AskResponse).answer.status).toBe(kind);
-        expect(meaningCalls).toHaveLength(0);
-      }
+    it.each([
+      "no_opinion",
+      "not_found",
+      "out_of_scope",
+    ] as const)("答えでない返事（%s）は、検査役に渡さない", async (kind) => {
+      const { ask, meaningCalls } = setupJudge(
+        [{ kind, answer: "", citations: [], searchQueries: [] }],
+        supportsAll
+      );
+      const { data } = await ask(question);
+      expect((data as AskResponse).answer.status).toBe(kind);
+      expect(meaningCalls).toHaveLength(0);
     });
 
     it("検査役を呼べなかったら、言葉の重なりで判定し、失敗の種類だけをログに残す", async () => {
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
-      const { ask } = setupJudge(async () => {
+      const { ask } = setupJudge([grounded], async () => {
         throw new TypeError(`失敗 ${grounded.answer}`);
-      }, [grounded]);
+      });
       const { status, data } = await ask(question);
       const { answer, diagnostics } = data as AskResponse;
       expect(status).toBe(200);
@@ -599,25 +654,23 @@ describe("createDocumentChatRoutes", () => {
       error.mockRestore();
     });
 
-    it("検査役を呼べなかったとき、言いかえた答えは言葉の重なりで止まり、書き直させる", async () => {
+    it("検査役を一度呼べなかったら、書き直した答えの検査ではもう呼ばず、言葉の重なりで判定する", async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
-      const calls: GenerateParams[] = [];
-      let round = 0;
-      const { ask } = setup({
-        generateAnswer: async (params) => {
-          calls.push(params);
-          round += 1;
-          return round === 1 ? plain : grounded;
-        },
-        checkMeaning: async () => {
+      const { ask, answerCalls, meaningCalls } = setupJudge(
+        [plain, grounded],
+        async () => {
           throw new Error("model down");
-        },
-      });
+        }
+      );
       const { data } = await ask(question);
       const { answer, diagnostics } = data as AskResponse;
-      expect(calls).toHaveLength(2);
-      expect(calls[1].prompt).toContain("引用した箇所の言葉から離れている");
+      expect(answerCalls).toHaveLength(2);
+      // 検査役の待ち時間を、1つの質問で2回くり返さない。
+      expect(meaningCalls).toHaveLength(1);
+      expect(answerCalls[1].prompt).toContain(
+        "引用した箇所の言葉から離れている"
+      );
       expect(answer).toMatchObject({
         status: "answered",
         text: grounded.answer,
@@ -633,30 +686,46 @@ describe("createDocumentChatRoutes", () => {
       error.mockRestore();
     });
 
-    it("検査役の利用上限に達していても、答えは言葉の重なりで判定して返す（失敗としてログに出さない）", async () => {
+    it("検査役の利用上限に達していても、答えは言葉の重なりで判定して返す（失敗ではなく、上限として残す）", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
-      const { ask } = setupJudge(async () => {
+      const { ask } = setupJudge([grounded], async () => {
         throw new BudgetError();
-      }, [grounded]);
+      });
       const { status, data } = await ask(question);
       expect(status).toBe(200);
       expect((data as AskResponse).answer.status).toBe("answered");
       expect((data as AskResponse).diagnostics).toEqual([MEANING_UNAVAILABLE]);
       expect(error).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(
+        "Document chat meaning check skipped",
+        "limit"
+      );
+      warn.mockRestore();
       error.mockRestore();
     });
 
-    it("検査役の返事が答えの文の数と合わなければ、言葉の重なりで判定する", async () => {
-      const { ask } = setupJudge(
-        async () => sameVerdictForAll(5, "supported"),
-        [grounded]
+    it("探し直しと書き直しが重なっても、AIの呼び出しは、答え3回と検査役2回まで", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const search: ModelAnswer = {
+        kind: "search",
+        answer: "",
+        citations: [],
+        searchQueries: ["高さ"],
+      };
+      const { ask, answerCalls, meaningCalls } = setupJudge(
+        [search, decided],
+        unsupportedOnly(decided.answer)
       );
       const { data } = await ask(question);
-      expect((data as AskResponse).diagnostics).toEqual([MEANING_UNAVAILABLE]);
+      expect(answerCalls).toHaveLength(3);
+      expect(meaningCalls).toHaveLength(2);
+      expect((data as AskResponse).answer.status).toBe("withheld");
+      warn.mockRestore();
     });
   });
 
-  it("答えを出したときは、検査の結果を付けない", async () => {
+  it("検査をすべて通って答えを出したときは、検査の覚え書きを付けない", async () => {
     const { ask } = setup();
     const { data } = await ask(question);
     expect(data).not.toHaveProperty("diagnostics");
