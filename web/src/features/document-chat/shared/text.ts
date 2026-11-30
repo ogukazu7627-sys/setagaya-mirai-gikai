@@ -48,20 +48,38 @@ export function normalizeForMatch(text: string) {
   return normalizeWithMap(text).normalized;
 }
 
+/** 文の中の位置（始まりと、終わりの次）。 */
+export type TextSpan = { start: number; end: number };
+
 /**
  * 引用が、その箇所の文に（表記の細かな違いを除いて）そのまま含まれていれば、
- * 資料の側の文での位置（始まりと、終わりの次）を返す。含まれていなければ null。
+ * 資料の側の文での位置を返す。含まれていなければ null。
  */
 export function findQuoteSpan(
   passageText: string,
   quote: string
-): { start: number; end: number } | null {
+): TextSpan | null {
   const needle = normalizeForMatch(quote);
   if (needle.length === 0) return null;
   const { normalized, map } = normalizeWithMap(passageText);
   const at = normalized.indexOf(needle);
   if (at < 0) return null;
   return { start: map[at], end: map[at + needle.length - 1] + 1 };
+}
+
+/**
+ * 〔 〕で囲んだ所は、資料を文字に起こすときに付けた注記（「〔図の中の文字〕」など）で、資料の文ではない。
+ * 画面に「資料の文のまま」として見せる文からは、取りのぞく。
+ */
+export function withoutNotes(text: string) {
+  return text.replace(/〔[^〕]*〕/g, "");
+}
+
+/** その範囲が、注記（〔 〕）にかかっているか。注記の内側だけの範囲もふくむ。 */
+export function overlapsNote(text: string, span: TextSpan) {
+  return [...text.matchAll(/〔[^〕]*〕/g)].some(
+    (note) => note.index < span.end && span.start < note.index + note[0].length
+  );
 }
 
 /** 改行をはさんだ文を、1行にして返す。 */

@@ -14,12 +14,28 @@ import {
 } from "./numbers";
 import type { ModelAnswer } from "./schemas";
 import { SPEAKERS, speakerOf } from "./speaker";
+import {
+  hasHeader,
+  joinCells,
+  leadingRowCells,
+  quotedCells,
+  withoutCellBreaks,
+} from "./table-quote";
 import { termOverlap } from "./term-overlap";
-import { eraVariants, findQuoteSpan, flatten, normalizeForMatch } from "./text";
+import {
+  eraVariants,
+  findQuoteSpan,
+  flatten,
+  normalizeForMatch,
+  overlapsNote,
+  type TextSpan,
+  withoutNotes,
+} from "./text";
 import type {
   AnswerSource,
   ChatAnswer,
   Passage,
+  QuotedCell,
   SourceDocument,
 } from "./types";
 
@@ -112,21 +128,22 @@ export type ResolveContext = {
   documents: readonly SourceDocument[];
 };
 
-/**
- * 〔 〕で囲んだ所は、資料を文字に起こすときに付けた注記（「〔図の中の文字〕」など）で、資料の文ではない。
- * 画面に「資料の文のまま」として見せる文からは、取りのぞく。
- */
-function withoutNotes(text: string) {
-  return text.replace(/〔[^〕]*〕/g, "");
-}
-
 /** 箇所の頭から、文の切れ目までを抜き出す。 */
 export function excerptOf(text: string, limit: number) {
-  const flat = flatten(withoutNotes(text));
+  const flat = withoutCellBreaks(flatten(withoutNotes(text)));
   if (flat.length <= limit) return flat;
   const head = flat.slice(0, limit);
   const stop = head.lastIndexOf("。");
   return stop >= limit * 0.5 ? head.slice(0, stop + 1) : `${head}…`;
+}
+
+/**
+ * 根拠の欄に見せる文（quote）と、列の見出しが分かっている表の行のときの、セルごとの文（cells）。
+ * 表の行でなければ、fallback の文を見せる。
+ */
+function quoteFields(cells: QuotedCell[] | null, fallback: () => string) {
+  if (!cells) return { quote: fallback() };
+  return { quote: joinCells(cells), ...(hasHeader(cells) ? { cells } : {}) };
 }
 
 function relatedSources(passages: readonly Passage[]): AnswerSource[] {
@@ -136,7 +153,10 @@ function relatedSources(passages: readonly Passage[]): AnswerSource[] {
         passageId: passage.id,
         docId: passage.docId,
         page: passage.page,
-        quote: excerptOf(passage.text, ANSWER_LIMITS.relatedExcerpt),
+        // 表が前の箇所から続いている箇所は、頭の1行を、列の見出しを添えて見せる。
+        ...quoteFields(leadingRowCells(passage, ANSWER_LIMITS.quoteShown), () =>
+          excerptOf(passage.text, ANSWER_LIMITS.relatedExcerpt)
+        ),
         context: passage.context,
         fromImage: passage.fromImage,
       }))
@@ -157,7 +177,7 @@ const NEGATION = /ない|なく|なかっ|ません|ずに|ず[、。]|不可|�
  */
 export function quoteInFullSentence(
   passageText: string,
-  span: { start: number; end: number }
+  span: TextSpan
 ): string | null {
   const before = passageText.slice(0, span.start);
   const start =
@@ -238,23 +258,29 @@ export function inspectCitations(
     }
     const { passage, span } = located;
     // 〔 〕は、文字に起こすときに付けた注記。資料の文ではないので、引用にしない。
-    if (/[〔〕]/.test(passage.text.slice(span.start, span.end))) {
+    if (overlapsNote(passage.text, span)) {
       rejected.push("editorial_note");
       continue;
     }
-    const quote = quoteInFullSentence(passage.text, span);
-    if (!quote) {
+    const sentence = quoteInFullSentence(passage.text, span);
+    if (!sentence) {
       rejected.push("cut_before_negation");
       continue;
     }
-    const key = `${passage.id}\n${quote}`;
+    // 表の1行におさまる引用は、文の切れ目でなく、セルの切れ目で見せる。
+    // 行をまたぐ引用は文のまま見せるが、セルの区切り（|）は出さない。
+    const shown = quoteFields(
+      quotedCells(passage, span, ANSWER_LIMITS.quoteShown),
+      () => withoutCellBreaks(sentence)
+    );
+    const key = `${passage.id}\n${shown.quote}`;
     if (seen.has(key)) continue;
     seen.add(key);
     verified.push({
       passageId: passage.id,
       docId: passage.docId,
       page: passage.page,
-      quote,
+      ...shown,
       context: passage.context,
       fromImage: passage.fromImage,
     });
@@ -286,11 +312,16 @@ function citedPassages(
   });
 }
 
-/** 答えの数字と言葉を照らす先。引用した箇所の文と見出し、その資料の名前と時期。 */
+/**
+ * 答えの数字と言葉を照らす先。引用した箇所の文と見出し、その資料の名前と時期。
+ * 表の見出しの行も入れる。表が前の箇所から続いている箇所は、本文に見出しの行が無く、
+ * 「（仮称）旧林愛作邸地区は〜」のように列の名前で書いた答えが、根拠なしになるため。
+ */
 function groundingTexts(cited: readonly Cited[]) {
   const texts = cited.flatMap(({ passage, doc }) => [
     passage.context,
     passage.text,
+    ...(passage.tableHeaders ?? []),
     doc?.title ?? "",
     doc?.period ?? "",
   ]);

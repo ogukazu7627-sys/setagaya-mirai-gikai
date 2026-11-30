@@ -58,6 +58,7 @@ const answerSourceSchema = z.object({
   docId: z.string(),
   page: z.number(),
   quote: z.string(),
+  cells: z.array(z.object({ header: z.string(), text: z.string() })).optional(),
   context: z.string(),
   fromImage: z.boolean(),
 });
