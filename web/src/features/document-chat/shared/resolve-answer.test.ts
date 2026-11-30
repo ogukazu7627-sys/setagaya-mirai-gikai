@@ -319,6 +319,20 @@ describe("quoteInFullSentence（引用を文の切れ目まで広げる）", () 
     );
   });
 
+  it("広げた先に、文字に起こすときの注記（〔 〕）があれば、取りのぞいて見せる", () => {
+    const noted =
+      "〔吹き出し・周辺市街地への配慮〕見直し1：東側方位別斜線制限をなくすかわりに、壁面の位置の制限を強化〔両地区共通〕";
+    const start = noted.indexOf("東側方位別斜線制限");
+    expect(
+      quoteInFullSentence(noted, {
+        start,
+        end: start + "東側方位別斜線制限をなくすかわりに".length,
+      })
+    ).toBe(
+      "見直し1：東側方位別斜線制限をなくすかわりに、壁面の位置の制限を強化"
+    );
+  });
+
   it("文が長すぎるときは、AIが示した所だけを見せ、続きがあることを「…」で示す", () => {
     const long = `${"あ".repeat(300)}という説明があり、高さは25mとする案です。`;
     const start = long.indexOf("という説明");
@@ -1033,6 +1047,27 @@ describe("resolveGenerationFailure", () => {
   it("近い箇所も無ければ、その旨の言葉にする", () => {
     expect(resolveGenerationFailure({ ...context, nearest: [] }).text).toBe(
       NOTHING_RELATED_LINE
+    );
+  });
+});
+
+describe("resolveAnswer（注記だけの箇所）", () => {
+  it("近い箇所として見せるとき、注記だけの箇所は出さない", () => {
+    const noteOnly = testPassage({ id: "d1-p60", text: "〔図の中の文字〕" });
+    const resolved = resolveAnswer(
+      answer({ kind: "not_found", answer: "", citations: [] }),
+      { ...context, nearest: [noteOnly, wall] }
+    );
+    expect(resolved.related.map((source) => source.passageId)).toEqual([
+      "d1-p30",
+    ]);
+  });
+});
+
+describe("excerptOf（注記）", () => {
+  it("文字に起こすときの注記（〔 〕）は、見せる文に入れない", () => {
+    expect(excerptOf("〔図の中の文字〕\n壁面後退15m\n歩行者通路6m", 140)).toBe(
+      "壁面後退15m 歩行者通路6m"
     );
   });
 });

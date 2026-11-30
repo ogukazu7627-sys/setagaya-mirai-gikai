@@ -121,9 +121,17 @@ export type ResolveContext = {
   documents: readonly SourceDocument[];
 };
 
+/**
+ * 〔 〕で囲んだ所は、資料を文字に起こすときに付けた注記（「〔図の中の文字〕」など）で、資料の文ではない。
+ * 画面に「資料の文のまま」として見せる文からは、取りのぞく。
+ */
+function withoutNotes(text: string) {
+  return text.replace(/〔[^〕]*〕/g, "");
+}
+
 /** 箇所の頭から、文の切れ目までを抜き出す。 */
 export function excerptOf(text: string, limit: number) {
-  const flat = flatten(text);
+  const flat = flatten(withoutNotes(text));
   if (flat.length <= limit) return flat;
   const head = flat.slice(0, limit);
   const stop = head.lastIndexOf("。");
@@ -131,14 +139,20 @@ export function excerptOf(text: string, limit: number) {
 }
 
 function relatedSources(passages: readonly Passage[]): AnswerSource[] {
-  return passages.slice(0, ANSWER_LIMITS.related).map((passage) => ({
-    passageId: passage.id,
-    docId: passage.docId,
-    page: passage.page,
-    quote: excerptOf(passage.text, ANSWER_LIMITS.relatedExcerpt),
-    context: passage.context,
-    fromImage: passage.fromImage,
-  }));
+  return (
+    passages
+      .map((passage) => ({
+        passageId: passage.id,
+        docId: passage.docId,
+        page: passage.page,
+        quote: excerptOf(passage.text, ANSWER_LIMITS.relatedExcerpt),
+        context: passage.context,
+        fromImage: passage.fromImage,
+      }))
+      // 注記だけの箇所は、見せる文が残らないので出さない。
+      .filter((source) => source.quote.length > 0)
+      .slice(0, ANSWER_LIMITS.related)
+  );
 }
 
 /** 引用のすぐ後ろにあると、引用の意味が変わってしまう言葉（否定や、できないこと）。 */
@@ -166,7 +180,10 @@ export function quoteInFullSentence(
   const tail =
     passageText[span.end - 1] === "。" ? "" : passageText.slice(span.end, end);
   if (NEGATION.test(tail)) return null;
-  const whole = flatten(passageText.slice(start, Math.max(end, span.end)));
+  // 引用そのものに注記が入っていないことは、呼ぶ側で確かめてある。ここで除くのは、広げた先にある注記。
+  const whole = flatten(
+    withoutNotes(passageText.slice(start, Math.max(end, span.end)))
+  );
   if (whole.length <= ANSWER_LIMITS.quoteShown) return whole;
   const shown = flatten(passageText.slice(span.start, span.end));
   return tail.trim() ? `${shown}…` : shown;
