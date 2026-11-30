@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { spanOf } from "./test-helpers";
 import {
   containsQuote,
   eraVariants,
   findQuote,
   foldWidth,
   normalizeForMatch,
+  overlapsNote,
+  withoutNotes,
 } from "./text";
 
 describe("foldWidth", () => {
@@ -103,6 +106,36 @@ describe("findQuote", () => {
 
   it("資料にない文には null を返す", () => {
     expect(findQuote("高さの最高限度は10m", "高さの最高限度は25m")).toBeNull();
+  });
+});
+
+describe("withoutNotes", () => {
+  it("文字に起こすときの注記（〔 〕）を、取りのぞく", () => {
+    expect(withoutNotes("〔図の中の文字〕\n壁面後退15m〔両地区共通〕")).toBe(
+      "\n壁面後退15m"
+    );
+  });
+
+  it("資料のかっこ（（ ）や【 】）は、そのまま残す", () => {
+    expect(withoutNotes("【維持】現在の制限のまま（10m）")).toBe(
+      "【維持】現在の制限のまま（10m）"
+    );
+  });
+});
+
+describe("overlapsNote", () => {
+  const text = "〔図の中の文字〕壁面後退15m〔両地区共通〕";
+  it("注記の外だけの範囲は、かかっていない", () => {
+    expect(overlapsNote(text, spanOf(text, "壁面後退15m"))).toBe(false);
+  });
+
+  it("注記のかっこをまたぐ範囲は、かかっている", () => {
+    expect(overlapsNote(text, spanOf(text, "文字〕壁面後退"))).toBe(true);
+  });
+
+  it("注記の内側だけの範囲（かっこをふくまない）も、かかっている", () => {
+    expect(overlapsNote(text, spanOf(text, "図の中の文字"))).toBe(true);
+    expect(overlapsNote(text, spanOf(text, "両地区共通"))).toBe(true);
   });
 });
 

@@ -59,6 +59,11 @@ export type Passage = {
   text: string;
   /** 画像だけのページを、文字に起こしたものか（AIが画像を見て起こし、機械の読み取りと突き合わせた）。 */
   fromImage: boolean;
+  /**
+   * この箇所の表にかかる、見出しの行（資料の文のまま）。
+   * 資料のデータには無い。事案の設定（tableHeaders）から、読みこむときに付ける。
+   */
+  tableHeaders?: readonly string[];
 };
 
 export type DocumentChatStatusItem = {
@@ -98,11 +103,25 @@ export type DocumentChatTopic = {
   documents: readonly SourceDocument[];
 };
 
-/** サーバーだけが持つ、検索のための設定。 */
+/**
+ * 表の見出しの行と、その見出しがかかる箇所。
+ * 表は、文字に起こすときに「1行＝表の1行、セルは | で区切る」形にしてある。
+ * どの行が見出しかは、資料を目で見て確かめたものだけを書く（機械では決めない）。
+ */
+export type DocumentChatTableHeader = {
+  /** 見出しの行。箇所の本文にある1行と、一字も違わないこと。 */
+  row: string;
+  /** その表の行がある箇所（表が次の箇所に続いているときは、続きの箇所も）。 */
+  passageIds: readonly string[];
+};
+
+/** サーバーだけが持つ、検索と、根拠の見せ方のための設定。 */
 export type DocumentChatSearchConfig = {
   /** どの質問にも必ず渡す箇所（最新の案の概要、経緯、問合せ先など）。 */
   pinnedPassageIds: readonly string[];
   synonyms: readonly DocumentChatSynonym[];
+  /** 表の行を引用したとき、根拠の欄で列の見出しを添えるための一覧。 */
+  tableHeaders?: readonly DocumentChatTableHeader[];
 };
 
 export type ChatRole = "user" | "assistant";
@@ -126,12 +145,25 @@ export const ANSWER_STATUSES = [
 ] as const;
 export type AnswerStatus = (typeof ANSWER_STATUSES)[number];
 
+/** 表の1行を引用したときの、1つのセル。 */
+export type QuotedCell = {
+  /** そのセルの列の見出し（資料の表の、見出しの行にある文字のまま）。見出しが空の列は空。 */
+  header: string;
+  /** セルの文（資料のまま）。 */
+  text: string;
+};
+
 export type AnswerSource = {
   passageId: string;
   docId: string;
   page: number;
-  /** 資料から一字も変えずに抜き出した文。 */
+  /** 資料から一字も変えずに抜き出した文。表の行は、セルの間を全角の空白で区切る。 */
   quote: string;
+  /**
+   * 引用が表の1行で、列の見出しが分かっているときの、セルごとの文。
+   * 画面では quote のかわりに、見出しと並べて見せる。
+   */
+  cells?: QuotedCell[];
   /** その箇所にかかる、資料の中の見出し。だれの言葉かを読み手が確かめられるように出す。 */
   context: string;
   fromImage: boolean;

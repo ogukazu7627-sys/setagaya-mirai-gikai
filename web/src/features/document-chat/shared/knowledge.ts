@@ -6,6 +6,7 @@ import {
   type SearchQuery,
   searchPassages,
 } from "./search";
+import { attachTableHeaders } from "./table-quote";
 import type {
   DocumentChatSearchConfig,
   DocumentChatTopic,
@@ -45,11 +46,12 @@ export function createKnowledge(
   passages: readonly Passage[],
   search: DocumentChatSearchConfig
 ): DocumentChatKnowledge {
+  const prepared = attachTableHeaders(passages, search.tableHeaders);
   return {
     topic,
     search,
-    index: buildSearchIndex(passages, topic.documents),
-    pinned: passages.filter((passage) =>
+    index: buildSearchIndex(prepared, topic.documents),
+    pinned: prepared.filter((passage) =>
       isPinned(passage.id, search.pinnedPassageIds)
     ),
   };

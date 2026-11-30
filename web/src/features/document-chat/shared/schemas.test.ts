@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   askRequestSchema,
   askResponseSchema,
+  chatAnswerSchema,
   MAX_HISTORY_ANSWER_LENGTH,
   MAX_HISTORY_MESSAGES,
   MAX_QUESTION_LENGTH,
@@ -73,6 +74,44 @@ describe("askResponseSchema", () => {
       askResponseSchema.parse({ answer, diagnostics: ["number 1件"] })
         .diagnostics
     ).toEqual(["number 1件"]);
+  });
+});
+
+describe("chatAnswerSchema（表の行の引用）", () => {
+  const source = {
+    passageId: "d1-p1-3",
+    docId: "d1",
+    page: 1,
+    quote: "⑦絶対高さ制限　10m　25m",
+    context: "",
+    fromImage: false,
+  };
+  const answerWith = (extra: object) => ({
+    status: "answered",
+    text: "高さは25mとする案です。",
+    sources: [{ ...source, ...extra }],
+    related: [],
+  });
+
+  it("セルごとの文と見出しを受けつける", () => {
+    const cells = [
+      { header: "", text: "⑦絶対高さ制限" },
+      { header: "（仮称）集合住宅地区", text: "25m" },
+    ];
+    expect(
+      chatAnswerSchema.parse(answerWith({ cells })).sources[0].cells
+    ).toEqual(cells);
+  });
+
+  it("セルの無い、これまでの形の会話も読める", () => {
+    expect(chatAnswerSchema.safeParse(answerWith({})).success).toBe(true);
+  });
+
+  it("形の違うセルは受けつけない", () => {
+    expect(
+      chatAnswerSchema.safeParse(answerWith({ cells: [{ text: "25m" }] }))
+        .success
+    ).toBe(false);
   });
 });
 
