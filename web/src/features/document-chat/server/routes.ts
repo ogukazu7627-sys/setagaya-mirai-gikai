@@ -7,10 +7,9 @@ import {
 import { ChatError, ChatErrorCode } from "@/features/chat/shared/types/errors";
 import { getPublicCommentActor } from "@/features/public-comment/minpaku/server/auth";
 import { consumeAnonymousRateLimit } from "@/lib/api/anonymous-rate-limit";
-import { checkDocumentAnswerMeaning, generateDocumentAnswer } from "./ai";
+import { generateDocumentAnswer } from "./ai";
 import { createDocumentChatRoutes } from "./create-routes";
 import { type DocumentChatTopicKey, documentChatKnowledge } from "./knowledge";
-import { buildMeaningCheckPrompt } from "./meaning-prompt";
 
 const BUDGET_ERROR_CODES: readonly string[] = [
   ChatErrorCode.DAILY_COST_LIMIT_REACHED,
@@ -55,17 +54,6 @@ export function documentChatRoutes(key: DocumentChatTopicKey) {
       generateDocumentAnswer({
         system,
         prompt,
-        userId,
-        sessionId,
-        topicSlug: knowledge.topic.slug,
-      }),
-    checkMeaning: ({ sentences, cited, userId, sessionId }) =>
-      checkDocumentAnswerMeaning({
-        ...buildMeaningCheckPrompt({
-          sentences,
-          cited,
-          documents: knowledge.topic.documents,
-        }),
         userId,
         sessionId,
         topicSlug: knowledge.topic.slug,
