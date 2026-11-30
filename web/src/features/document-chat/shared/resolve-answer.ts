@@ -12,7 +12,7 @@ import {
   findUngroundedKanjiNumbers,
   findUngroundedNumbers,
 } from "./numbers";
-import type { ModelAnswer } from "./schemas";
+import type { MeaningVerdict, ModelAnswer } from "./schemas";
 import { SPEAKERS, speakerOf } from "./speaker";
 import {
   hasHeader,
@@ -42,17 +42,24 @@ import type {
 /**
  * AIの返事を、画面に出してよい答えに組み立てる。
  *
- * AIの文をそのまま信じない。次のことを機械で確かめ、ひとつでも外れたら答えを出さず、
+ * AIの文をそのまま信じない。次のことを確かめ、ひとつでも外れたら答えを出さず、
  * 資料の文そのもの（AIが根拠に選んだ箇所と、質問に近い箇所）を見せる。
+ *
+ * まず、機械で確かめる。
  * 1. 引用が、AIに渡した箇所に、そのままの文字である（否定の手前で切った引用は認めない）
  * 2. 答えの中の数字・日付が、引用した箇所にある（質問に書かれた数字は根拠にしない）
- * 3. 答えの言葉が、引用した箇所の言葉と重なっている（引用と関係のない話を止める）
- * 4. 「資料には書かれていない」と言い切っていない（AIが読んだのは資料の一部だけなので）
+ * 3. 「資料には書かれていない」と言い切っていない（AIが読んだのは資料の一部だけなので）
+ * 4. 質問を「はい」「いいえ」で受けていない（何を認めたのかが、質問を読まないと決まらないので）
  * 5. 参加者や所有者の言葉だけを根拠に、「区は〜」と書いていない
  * 6. 長すぎない、リンクを書いていない
  *
- * 確かめられるのは、文字・数字・言葉の重なりまで。
- * 文の意味が資料と同じか（言いかえで意味が変わっていないか）までは、機械では確かめられない。
+ * ここまでを通った答えだけを、意味の検査（meaning-check.ts。2回めのAI呼び出し）にかける。
+ * 7. 答えの1文1文が言っていることが、引用した箇所に書かれている（言いかえで意味が変わっていない）
+ *
+ * 検査役を呼べなかったとき（失敗・時間切れ・利用上限）は、かわりに言葉の重なりを機械で見る。
+ * 8. 答えの言葉が、引用した箇所の言葉と重なっている（1文ごと5割、ぜんたい6割）
+ *
+ * 意味の検査もAIなので、間違うことがある。言葉の重なりは、正しい言いかえと作り話を分けられない。
  * だから画面では、答えの下に、根拠の文を資料のまま（文の切れ目まで）必ず見せる。
  */
 
@@ -66,9 +73,12 @@ export const ANSWER_LIMITS = {
   quoteShown: 240,
   related: 3,
   relatedExcerpt: 140,
-  /** 1文ごとの、言葉の重なりの下限。これより低い文があれば、答えを出さない。 */
+  /**
+   * 1文ごとの、言葉の重なりの下限。これより低い文があれば、答えを出さない。
+   * 検査役を呼べなかったときと、検査役が「資料の中身を言っていない」とした文（そのまとめた割合にも）に使う。
+   */
   sentenceOverlap: 0.5,
-  /** 答えぜんたいの、言葉の重なりの下限。 */
+  /** 答えぜんたいの、言葉の重なりの下限。検査役を呼べなかったときだけ使う。 */
   answerOverlap: 0.6,
   /** 言葉の重なりを見るのは、数えられる組がこの数以上ある文だけ（短い文は割合がぶれるため）。 */
   overlapMinPairs: 6,
@@ -96,17 +106,59 @@ function claimsAbsence(sentence: string) {
   );
 }
 
-/** 「今回探した箇所には、〜は見当たりませんでした」のように、読んだ範囲をことわって「無い」と言う文か。 */
+/** 「無い」と言う言い方で、文が終わっている。 */
+const ENDS_WITH_ABSENCE = new RegExp(
+  `(?:${ABSENCE.source})(?:でした)?[。．.！!]?$`
+);
+/** 文の途中で、別の話をつなぐ言い方（「〜しましたが、」「〜ものの」「〜けれど」）。 */
+const JOINS_ANOTHER_CLAIM =
+  /(?:ます|ました|です|でした|ません|ない|た|だ)が[、,]|ものの|けれど|一方[、,で]/;
+
+/**
+ * 「〜は、今回探した箇所には見当たりませんでした。」のように、読んだ範囲をことわって「無い」と言うだけの文か。
+ * 文が「無い」という言い方で終わっていて、別の話をつないでいないものだけを認める
+ * （「見当たりませんでしたが、〜は決まっています」「〜しましたが、その結果は見当たりませんでした」は認めない。
+ * ことわりの形を借りて、資料に無い話や質問の数字を入れられないようにするため）。
+ */
 function isScopedAbsence(sentence: string) {
-  return SCOPED.test(sentence) && ABSENCE.test(sentence);
+  return (
+    SCOPED.test(sentence) &&
+    ENDS_WITH_ABSENCE.test(sentence.trim()) &&
+    !JOINS_ANOTHER_CLAIM.test(sentence)
+  );
 }
 
-/** 答えを、1文ずつに分ける。 */
+const OPENING_BRACKETS = "「『（(";
+const CLOSING_BRACKETS = "」』）)";
+const SENTENCE_END = "。！？!?";
+
+/**
+ * 答えを、1文ずつに分ける。句点・感嘆符・疑問符と、改行で分ける。
+ * かぎかっこや丸かっこの中の句点では分けない
+ * （「区は「〜予定はありません。」とは説明していません。」が、打ち消しだけの切れはしに分かれないように）。
+ */
 export function splitSentences(text: string) {
-  return text
-    .split(/(?<=[。！？!?])|\n/)
-    .map((sentence) => sentence.trim())
-    .filter(Boolean);
+  const sentences: string[] = [];
+  let current = "";
+  let depth = 0;
+  for (const char of text) {
+    if (char === "\n") {
+      // かっこが閉じられていなくても、行が変われば区切る。
+      sentences.push(current);
+      current = "";
+      depth = 0;
+      continue;
+    }
+    current += char;
+    if (OPENING_BRACKETS.includes(char)) depth += 1;
+    else if (CLOSING_BRACKETS.includes(char)) depth = Math.max(0, depth - 1);
+    else if (depth === 0 && SENTENCE_END.includes(char)) {
+      sentences.push(current);
+      current = "";
+    }
+  }
+  sentences.push(current);
+  return sentences.map((sentence) => sentence.trim()).filter(Boolean);
 }
 
 /**
@@ -298,18 +350,21 @@ export function verifyCitations(
 
 type Cited = { passage: Passage; doc?: SourceDocument };
 
+/** 引用した箇所（同じ箇所を2回引用していても1つ）。 */
 function citedPassages(
   sources: readonly AnswerSource[],
-  context: ResolveContext
+  provided: readonly Passage[]
+): Passage[] {
+  const cited = new Set(sources.map((source) => source.passageId));
+  return provided.filter((passage) => cited.has(passage.id));
+}
+
+function withDocuments(
+  passages: readonly Passage[],
+  documents: readonly SourceDocument[]
 ): Cited[] {
-  const passages = new Map(
-    context.provided.map((passage) => [passage.id, passage])
-  );
-  const documents = new Map(context.documents.map((doc) => [doc.id, doc]));
-  return sources.flatMap((source) => {
-    const passage = passages.get(source.passageId);
-    return passage ? [{ passage, doc: documents.get(passage.docId) }] : [];
-  });
+  const byId = new Map(documents.map((doc) => [doc.id, doc]));
+  return passages.map((passage) => ({ passage, doc: byId.get(passage.docId) }));
 }
 
 /**
@@ -328,8 +383,9 @@ function groundingTexts(cited: readonly Cited[]) {
   return [...texts, eraVariants(texts.join("\n"))];
 }
 
-/** 「区は〜」「世田谷区が〜」のように、区を主語にした言い方。 */
-const WARD_SUBJECT = /(?:世田谷区|区)(?:は|が|も|としては|では)/;
+/** 「区は〜」「世田谷区が〜」「区の説明です」のように、区の言葉や区がしたこととして書く言い方。 */
+const WARD_SUBJECT =
+  /(?:世田谷区|区)(?:は|が|も|としては|では|の説明|の考え|によると|によれば)/;
 /** その文が、区以外のだれかの言葉を伝えていることを示す言葉。 */
 const OTHER_VOICE = /意見|質問|指摘|要望|声|参加者|住民|所有者|住友不動産/;
 
@@ -355,28 +411,52 @@ function attributesOthersToWard(
 
 const LINK = /https?:\/\/|www\.|[a-z0-9-]+\.(?:com|jp|org|net|info|io|co)\b/i;
 
-/** 答えを出さなかった理由（外れた検査の名前）。ログ・API の返事・試しの道具で使う。画面には出さない。 */
-export type AnswerProblemCode =
-  | "empty"
-  | "too_long"
-  | "link"
-  | "no_citation"
-  | "absence_claim"
-  | "ward_attribution"
-  | "number"
-  | "date"
-  | "sentence_overlap"
-  | "answer_overlap";
+/**
+ * 質問を「はい」「いいえ」「そのとおり」で受ける文。
+ * 何を認めたのか（打ち消したのか）が質問を読まないと決まらないので、引用した箇所と照らせない
+ * （意味の検査には、質問を渡していない）。まちがった前提の質問に「はい」と答えるのを止める。
+ */
+const REPLIES_YES_OR_NO =
+  /^[・\s]*(?:(?:はい|いいえ|いえ|ええ)(?=[、。，,．.！!？?\s]|$)|そのとおり|その通り|そうです|そうではありません|ちがいます|違います)/;
 
-export type AnswerProblem = {
-  code: AnswerProblemCode;
-  /** 外れ方の大きさ（「4/10」「2件」など）。答えの中身はふくまない。 */
-  measure: string;
-  /** 外れた文。答えの中身なので、AIへの書き直しの指示と、試しの道具でだけ使う（返事やログには出さない）。 */
-  sentence?: string;
-  /** 引用した箇所に無かった数字・日付。これも答えの中身。 */
-  values?: string[];
-};
+/**
+ * 答えを出さなかった理由（外れた検査）。ログ・API の返事・試しの道具で使う。画面には出さない。
+ * measure は、外れ方の大きさ（「4/10」「2件」など）で、答えの中身をふくまない。
+ * sentence・values・sentences は答えの中身なので、AIへの書き直しの指示と、試しの道具でだけ使う
+ * （返事やログには出さない）。
+ */
+export type AnswerProblem =
+  | {
+      code:
+        | "empty"
+        | "too_long"
+        | "link"
+        | "no_citation"
+        | "ward_attribution"
+        | "answer_overlap"
+        | "meaning_unchecked";
+      measure: string;
+    }
+  | {
+      code: "absence_claim" | "yes_no_reply" | "sentence_overlap";
+      measure: string;
+      /** 外れた文。 */
+      sentence: string;
+    }
+  | {
+      code: "number" | "date";
+      measure: string;
+      sentence: string;
+      /** 引用した箇所に無かった数字・日付。 */
+      values: string[];
+    }
+  | {
+      code: "meaning";
+      measure: string;
+      /** 意味の検査で「書かれていない」とされた文。 */
+      sentences: string[];
+    };
+export type AnswerProblemCode = AnswerProblem["code"];
 
 const NO_JUDGEMENT = normalizeForMatch(NO_JUDGEMENT_SENTENCE);
 
@@ -390,41 +470,49 @@ function isNoJudgementSentence(sentence: string) {
   return normalizeForMatch(sentence) === NO_JUDGEMENT;
 }
 
-/** 答えの文のうち、引用した箇所で裏づけられない所（数字・日付・言葉の重なり）。 */
-function groundingProblems(
-  sentences: readonly string[],
-  cited: readonly Cited[],
-  question: string
+/** その文の数字・日付のうち、照らす先に無いもの。 */
+function numberProblems(
+  sentence: string,
+  ground: readonly string[]
 ): AnswerProblem[] {
-  const base = groundingTexts(cited);
+  const problems: AnswerProblem[] = [];
+  const numbers = [
+    ...findUngroundedNumbers(sentence, ground),
+    ...findUngroundedKanjiNumbers(sentence, ground),
+  ];
+  if (numbers.length > 0)
+    problems.push({
+      code: "number",
+      measure: `${numbers.length}件`,
+      sentence,
+      values: numbers,
+    });
+  const dates = findUngroundedDates(sentence, ground);
+  if (dates.length > 0)
+    problems.push({
+      code: "date",
+      measure: `${dates.length}件`,
+      sentence,
+      values: dates,
+    });
+  return problems;
+}
+
+/**
+ * 言葉が、照らす先の言葉から離れている所。
+ * 1文ごとの割合（5割）と、見た文ぜんたいの割合（wholeFloor）を見る。
+ * 数えられる組が少ない短い文は、割合がぶれるので、1文ごとには見ない（ぜんたいの割合には入れる）。
+ */
+function overlapProblems(
+  sentences: readonly string[],
+  groundOf: (sentence: string) => readonly string[],
+  wholeFloor: number
+): AnswerProblem[] {
   const problems: AnswerProblem[] = [];
   let total = 0;
   let covered = 0;
   for (const sentence of sentences) {
-    if (isNoJudgementSentence(sentence)) continue;
-    // 「〜は、今回探した箇所には見当たりませんでした」と言うときだけ、質問の言葉と数字を使ってよい。
-    // それ以外の文で質問の数字を認めると、利用者が書いた数字を、資料の数字のように言い直せてしまう。
-    const ground = isScopedAbsence(sentence) ? [...base, question] : base;
-    const numbers = [
-      ...findUngroundedNumbers(sentence, ground),
-      ...findUngroundedKanjiNumbers(sentence, ground),
-    ];
-    if (numbers.length > 0)
-      problems.push({
-        code: "number",
-        measure: `${numbers.length}件`,
-        sentence,
-        values: numbers,
-      });
-    const dates = findUngroundedDates(sentence, ground);
-    if (dates.length > 0)
-      problems.push({
-        code: "date",
-        measure: `${dates.length}件`,
-        sentence,
-        values: dates,
-      });
-    const overlap = termOverlap(sentence, ground);
+    const overlap = termOverlap(sentence, groundOf(sentence));
     if (
       overlap.total >= ANSWER_LIMITS.overlapMinPairs &&
       overlap.covered / overlap.total < ANSWER_LIMITS.sentenceOverlap
@@ -437,7 +525,7 @@ function groundingProblems(
     total += overlap.total;
     covered += overlap.covered;
   }
-  if (total > 0 && covered / total < ANSWER_LIMITS.answerOverlap)
+  if (total > 0 && covered / total < wholeFloor)
     problems.push({ code: "answer_overlap", measure: `${covered}/${total}` });
   return problems;
 }
@@ -482,18 +570,46 @@ export type AnswerInspection = {
   rejectedCitations: CitationRejection[];
 };
 
-/** AIの答えを、引用した箇所と照らして確かめる。 */
-export function inspectAnswer(
+/**
+ * 機械の検査の結果と、その次の検査（意味の検査か、言葉の重なり）に使う材料。
+ * problems が空でも、まだ画面に出してよいとは言えない（文の中身を、引用した箇所と照らしていない）。
+ */
+export type MechanicalInspection = AnswerInspection & {
+  /**
+   * 資料と照らす文。答えを1文ずつに分け、評価をことわる決まった1文を除いたもの。
+   * 意味の検査には、この並びのまま番号を付けて渡す。
+   */
+  sentences: string[];
+  /** 引用した箇所。 */
+  cited: Passage[];
+  /** その文の数字と言葉を照らす先。 */
+  groundOf: (sentence: string) => readonly string[];
+};
+
+/**
+ * 機械の検査：引用・長さ・リンク・資料ぜんたいに無いという言い切り・だれの言葉か・数字と日付。
+ * ここで外れた答えは、意味の検査にかけるまでもなく止める。
+ */
+export function inspectMechanically(
   model: ModelAnswer,
   context: ResolveContext
-): AnswerInspection {
+): MechanicalInspection {
   const text = model.answer.trim();
   const { verified: sources, rejected: rejectedCitations } = inspectCitations(
     model.citations,
     context.provided
   );
-  const cited = citedPassages(sources, context);
-  const sentences = splitSentences(text);
+  const cited = citedPassages(sources, context.provided);
+  const citedWithDocuments = withDocuments(cited, context.documents);
+  const base = groundingTexts(citedWithDocuments);
+  // 「〜は、今回探した箇所には見当たりませんでした」と言うときだけ、質問の言葉と数字を使ってよい。
+  // それ以外の文で質問の数字を認めると、利用者が書いた数字を、資料の数字のように言い直せてしまう。
+  const groundOf = (sentence: string) =>
+    isScopedAbsence(sentence) ? [...base, context.question] : base;
+  const allSentences = splitSentences(text);
+  const sentences = allSentences.filter(
+    (sentence) => !isNoJudgementSentence(sentence)
+  );
   const problems: AnswerProblem[] = [];
   if (text.length === 0) problems.push({ code: "empty", measure: "" });
   if (text.length > ANSWER_LIMITS.text)
@@ -504,12 +620,106 @@ export function inspectAnswer(
       code: "no_citation",
       measure: `0/${model.citations.length}`,
     });
-  for (const sentence of sentences.filter(claimsAbsence))
+  for (const sentence of allSentences.filter(claimsAbsence))
     problems.push({ code: "absence_claim", measure: "", sentence });
-  if (attributesOthersToWard(sentences, cited))
+  for (const sentence of allSentences)
+    if (REPLIES_YES_OR_NO.test(sentence))
+      problems.push({ code: "yes_no_reply", measure: "", sentence });
+  if (attributesOthersToWard(allSentences, citedWithDocuments))
     problems.push({ code: "ward_attribution", measure: "" });
-  problems.push(...groundingProblems(sentences, cited, context.question));
-  return { sources, problems, rejectedCitations };
+  for (const sentence of sentences)
+    problems.push(...numberProblems(sentence, groundOf(sentence)));
+  return { sources, problems, rejectedCitations, sentences, cited, groundOf };
+}
+
+function withProblems(
+  { sources, problems, rejectedCitations }: MechanicalInspection,
+  more: AnswerProblem[]
+): AnswerInspection {
+  return { sources, problems: [...problems, ...more], rejectedCitations };
+}
+
+/**
+ * 機械の検査に、言葉の重なり（1文ごと5割・ぜんたい6割）を足す。
+ * 意味の検査をかけられなかったときに使う。
+ */
+export function inspectWithOverlap(
+  mechanical: MechanicalInspection
+): AnswerInspection {
+  return withProblems(
+    mechanical,
+    overlapProblems(
+      mechanical.sentences,
+      mechanical.groundOf,
+      ANSWER_LIMITS.answerOverlap
+    )
+  );
+}
+
+/**
+ * 機械の検査に、意味の検査の判定（mechanical.sentences の並び）を足す。
+ *
+ * 「書かれていない」とされた文が1つでもあれば、外れとする。
+ * 判定の無い文は、確かめられていないので「書かれていない」と同じに扱う。
+ *
+ * 「書かれている」とされた文は、意味を確かめてあるので、言葉の重なりは見ない。
+ * やさしい言いかえは重なりが小さく（「条件を満たせば」は「要件に適合する場合」とほとんど重ならない）、
+ * 作り話と割合で分けられないので、低い下限も残さない。
+ * 「〜は、今回探した箇所には見当たりませんでした。」の文も、検査役が「〜」を引用した箇所と照らしているので、見ない。
+ *
+ * それ以外の「資料の中身を言っていない」とされた文は、意味を確かめていない。
+ * 決まった言い回しでできている文かどうかは機械で見られるので、言葉の重なりで見る
+ * （「〜したことの判断は、お答えできません」のように、ことわる文に見せかけた作り話を通さないため）。
+ * 1文ごとの5割に加えて、こうした文をまとめた割合（5割）も見る（短い文を重ねた作り話を通さないため）。
+ * ひらがなだけの短い文（「うそです。」）は、言葉の重なりでは数えられないので、検査役の判定だけが頼りになる。
+ */
+export function inspectWithMeaning(
+  mechanical: MechanicalInspection,
+  verdicts: readonly MeaningVerdict[]
+): AnswerInspection {
+  const { sentences, groundOf } = mechanical;
+  const verdictOf = (index: number) => verdicts[index] ?? "unsupported";
+  const unsupported = sentences.filter(
+    (_, index) => verdictOf(index) === "unsupported"
+  );
+  const unverified = sentences.filter(
+    (sentence, index) =>
+      verdictOf(index) === "no_claim" && !isScopedAbsence(sentence)
+  );
+  const problems = overlapProblems(
+    unverified,
+    groundOf,
+    ANSWER_LIMITS.sentenceOverlap
+  );
+  if (unsupported.length > 0)
+    problems.push({
+      code: "meaning",
+      measure: `${unsupported.length}/${sentences.length}`,
+      sentences: unsupported,
+    });
+  return withProblems(mechanical, problems);
+}
+
+/**
+ * 機械の検査に、「検査役の返事を、答えの文と1つずつ結べなかった」ことを足す。
+ * 検査役は呼べているので、言葉の重なりには戻さない。どの文も確かめられていないものとして止める
+ * （検査役が「書かれていない」と返していても、数がずれただけで答えが出ることのないように）。
+ */
+export function inspectUnchecked(
+  mechanical: MechanicalInspection
+): AnswerInspection {
+  return withProblems(mechanical, [{ code: "meaning_unchecked", measure: "" }]);
+}
+
+/**
+ * AIの答えを、機械の検査と言葉の重なりで確かめる（意味の検査は、かけない）。
+ * 本番では meaning-check.ts の流れを使う。これは、テストと試しの道具が、言葉の重なりでの判定を見るためのもの。
+ */
+export function inspectAnswer(
+  model: ModelAnswer,
+  context: ResolveContext
+): AnswerInspection {
+  return inspectWithOverlap(inspectMechanically(model, context));
 }
 
 /**
@@ -527,17 +737,24 @@ export function describeInspection(inspection: AnswerInspection): string[] {
 
 export type ResolvedAnswer = {
   answer: ChatAnswer;
-  /** 検査で止めたときの、外れた検査の一覧（中身はふくまない）。止めていなければ空。 */
+  /**
+   * 検査の覚え書き（答えの中身はふくまない）。検査で止めたときの、外れた検査の一覧。
+   * 止めていなければ空。ただし、意味の検査の流れ（meaning-check.ts）では、
+   * 検査役を呼べずに言葉の重なりで判定したことの印が、答えを出したときにも入る。
+   */
   diagnostics: string[];
   /** 検査で止めたときの、検査の結果。AIに理由を伝えて書き直させるのに使う。 */
   inspection?: AnswerInspection;
 };
 
-/** AIの返事を、画面に出してよい答えにする。検査で止めたときは、どの検査で外れたかも返す。 */
-export function resolveAnswerWithDiagnostics(
+/**
+ * 答え（kind が "answer"）でない返事を、決まった言葉の答えにする。答えなら null。
+ * 「資料に無い」「意見は言わない」「関係のない質問」は、AIに書かせない。
+ */
+export function resolveFixedKind(
   model: ModelAnswer,
   context: ResolveContext
-): ResolvedAnswer {
+): ResolvedAnswer | null {
   const fixed = (answer: ChatAnswer): ResolvedAnswer => ({
     answer,
     diagnostics: [],
@@ -564,20 +781,48 @@ export function resolveAnswerWithDiagnostics(
       sources: [],
       related: relatedSources(context.nearest),
     });
+  return null;
+}
 
-  const inspection = inspectAnswer(model, context);
+/**
+ * 検査の結果から、画面に出す答えを組み立てる。
+ * 外れた検査があれば答えを出さず、AIが根拠に選んだ資料の文と、質問に近い箇所を見せる。
+ */
+export function resolveInspected(
+  model: ModelAnswer,
+  context: ResolveContext,
+  inspection: AnswerInspection
+): ResolvedAnswer {
   if (inspection.problems.length > 0)
     return {
       answer: withheld(context, WITHHELD_LINE, inspection.sources),
       diagnostics: describeInspection(inspection),
       inspection,
     };
-  return fixed({
-    status: "answered",
-    text: model.answer.trim(),
-    sources: inspection.sources,
-    related: [],
-  });
+  return {
+    answer: {
+      status: "answered",
+      text: model.answer.trim(),
+      sources: inspection.sources,
+      related: [],
+    },
+    diagnostics: [],
+  };
+}
+
+/**
+ * AIの返事を、機械の検査と言葉の重なりで確かめて、画面に出してよい答えにする（意味の検査は、かけない）。
+ * 本番で使うのは、意味の検査もかける meaning-check.ts の resolveAnswerWithMeaningCheck。
+ * これは、言葉の重なりでの判定をテストで確かめるためのもの。
+ */
+export function resolveAnswerWithDiagnostics(
+  model: ModelAnswer,
+  context: ResolveContext
+): ResolvedAnswer {
+  return (
+    resolveFixedKind(model, context) ??
+    resolveInspected(model, context, inspectAnswer(model, context))
+  );
 }
 
 export function resolveAnswer(

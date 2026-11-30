@@ -7,6 +7,7 @@ import type {
   CitationRejection,
 } from "../shared/resolve-answer";
 import { speakerOf } from "../shared/speaker";
+import { carriedHeaderRows } from "../shared/table-quote";
 import {
   type HistoryMessage,
   type Passage,
@@ -14,7 +15,7 @@ import {
   type SourceDocument,
 } from "../shared/types";
 
-function escapeXml(value: string) {
+export function escapeXml(value: string) {
   return value
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -22,12 +23,23 @@ function escapeXml(value: string) {
     .replaceAll('"', "&quot;");
 }
 
-function passageBlock(
+/** 表が前の箇所から続いている箇所に付ける、列の見出しの札の名前。 */
+export const CARRIED_HEADER_ATTRIBUTE = "前の箇所から続く表の見出し";
+
+/**
+ * 資料の箇所を、資料の名前・時期・見出し・だれの言葉かの札つきで渡す形にする。
+ * carriedTableHeaders を立てると、表が前の箇所から続いている箇所に、列の見出しの行（資料の文のまま）も札で付ける。
+ * 付けるのは、見出しの行が1つに決まるときだけ（2つ以上あると、どの表の見出しかを読み手が決められない）。
+ */
+export function passageBlock(
   passage: Passage,
-  documents: ReadonlyMap<string, SourceDocument>
+  documents: ReadonlyMap<string, SourceDocument>,
+  options: { carriedTableHeaders?: boolean } = {}
 ) {
   const doc = documents.get(passage.docId);
   const speaker = speakerOf(passage, doc);
+  const carried = options.carriedTableHeaders ? carriedHeaderRows(passage) : [];
+  const carriedHeader = carried.length === 1 ? carried[0] : "";
   const attributes = [
     `id="${escapeXml(passage.id)}"`,
     `資料="${escapeXml(doc?.title ?? "")}"`,
@@ -36,6 +48,9 @@ function passageBlock(
     `ページ="${passage.page}"`,
     passage.context ? `見出し="${escapeXml(passage.context)}"` : "",
     speaker ? `だれの言葉="${speaker}"` : "",
+    carriedHeader
+      ? `${CARRIED_HEADER_ATTRIBUTE}="${escapeXml(carriedHeader)}"`
+      : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -64,14 +79,28 @@ const NO_SEARCH_SECTION = `
 
 const RETRY_SECTION = `
 ## 書き直し（1回だけ）
-あなたの前の答えは、機械の検査に通らなかったので、利用者には表示されていない。このあとに、前の答え（<previous_answer>）と、通らなかった理由（<problems>）が渡される。
+あなたの前の答えは、検査に通らなかったので、利用者には表示されていない。このあとに、前の答え（<previous_answer>）と、通らなかった理由（<problems>）が渡される。
 理由に書かれた所をすべて直して、同じ質問に答え直す。直せない文は、別の言葉に言いかえずに、消す。前の答えに書いたことでも、<passages> に書かれていないことは使わない。
 kind に "search" は使わない。`;
+
+/** 言いかえても変えてはいけないこと。答えを書くAIにも、書き直しの理由にも、同じ言葉で伝える。 */
+const MEANING_ASPECTS =
+  "肯定と否定、案か決まったことか、だれの言葉か、条件や範囲";
+
+/**
+ * してよい言いかえの例（資料の言い方 → やさしい言い方）。
+ * 答えを書くAIと検査役のAIに、同じ例を見せる（書くAIが教わった言いかえを、検査役が止めないように）。
+ */
+export const PARAPHRASE_EXAMPLES = [
+  ["最高限度", "上限"],
+  ["現在の制限のまま", "今と同じ"],
+  ["要件に適合する場合", "条件を満たす場合"],
+] as const;
 
 /** 検査に通らなかった答え。理由を伝えて、1回だけ書き直させる。 */
 export type AnswerRetry = { answer: string; inspection: AnswerInspection };
 
-const quoted = (text = "") => `「${text}」`;
+const quoted = (text: string) => `「${text}」`;
 
 function problemLine(problem: AnswerProblem): string {
   switch (problem.code) {
@@ -85,15 +114,21 @@ function problemLine(problem: AnswerProblem): string {
       return "引用が、渡した箇所の文とひとつも合わなかった。id は <passage> の id をそのまま写し、引用はその箇所の文から一字も変えずに抜き出す。";
     case "absence_claim":
       return `${quoted(problem.sentence)}は、資料ぜんたいに無いと言い切っている。「今回探した箇所には、〜は見当たりませんでした」と書く。`;
+    case "yes_no_reply":
+      return `${quoted(problem.sentence)}は、質問を「はい」「いいえ」「そのとおり」で受けている。何がどうなのかを、主語を入れて、引用した箇所に書かれているとおりに書く。`;
     case "ward_attribution":
       return "参加者や所有者の言葉だけを根拠に、区の説明のように書いていた。だれの言葉かを書き分ける。";
     case "number":
     case "date":
-      return `${quoted(problem.sentence)}の中の ${(problem.values ?? []).join("、")} が、引用した箇所に書かれていない。それが書かれている箇所も引用するか、書かない。`;
+      return `${quoted(problem.sentence)}の中の ${problem.values.join("、")} が、引用した箇所に書かれていない。それが書かれている箇所も引用するか、書かない。`;
     case "sentence_overlap":
       return `${quoted(problem.sentence)}は、引用した箇所の言葉から離れている。引用した箇所に出てくる言葉をそのまま使って書き直すか、この文を消す。`;
     case "answer_overlap":
       return "答えぜんたいが、引用した箇所の言葉から離れている。引用した箇所に出てくる言葉をそのまま使って書く。";
+    case "meaning_unchecked":
+      return "検査役が、答えの文を1文ずつ確かめられなかった。1文に1つのことだけを書き、句点で終わる短い文に分けて、書き直す。";
+    case "meaning":
+      return `次の文は、引用した箇所に書かれていないか、引用した箇所と意味が変わっている（${MEANING_ASPECTS}）：${problem.sentences.map(quoted).join("")}。引用した箇所に書かれているとおりの意味に直す。別の箇所に書かれていることなら、その箇所も引用する。どちらもできない文は消す。`;
   }
 }
 
@@ -175,7 +210,7 @@ export function buildAnswerPrompt(params: {
 1. 答えに書いてよい事実は、下の <passages> の中に書かれていることだけ。あなたが前から知っていること、一般論、推測、自分で計算した数字は書かない。
 2. 答えに書く事実には、必ず根拠の箇所を付ける。citations に、その箇所の id と、その箇所の文から一字も変えずに抜き出した引用（10〜80字。途中を省略しない。言い直さない）を入れる。引用は1〜4個。
    答えに書いてよいのは、引用した箇所（citations に入れた箇所）に書かれていることだけ。引用していない箇所にしか出てこない数字・日付・内容は、答えに書かない（書きたいなら、その箇所も引用する）。
-   あなたの答えは、1文ずつ、引用した箇所の文と機械で照らし合わされる。数字や言葉が引用した箇所から離れている文がひとつでもあると、答えぜんたいが利用者に表示されない。だから、答えの文は、引用した箇所に出てくる言葉をそのまま使って組み立てる。
+   あなたの答えは、1文ずつ、引用した箇所の文と照らし合わされる（数字と日付は機械で、文の意味は検査役のAIで）。引用した箇所に書かれていないことを言う文や、引用した箇所と意味が変わっている文がひとつでもあると、答えぜんたいが利用者に表示されない。言葉はやさしく言いかえてよいが、意味は変えない（${MEANING_ASPECTS}）。
 3. <passages> に書かれていないことを、近い話で埋めたり、「一般には〜」と補ったりしない。
    あなたが読んでいるのは資料の一部だけなので、「資料には書かれていません」「資料に記載はありません」のように、資料ぜんたいに無いと言い切ってはいけない。答えの一部だけが見つからないときは、「今回探した箇所には、〜は見当たりませんでした」と書く。
 4. だれの言葉かを、必ず書き分ける。箇所に「だれの言葉」が付いていれば、それに従う。付いていなければ、見出しと本文から読み取る。
@@ -194,9 +229,11 @@ export function buildAnswerPrompt(params: {
 ${round}
 
 ## 答えの書き方（kind が "answer" のとき）
-- 最初の1文で、質問にまっすぐ答える。
+- 最初の1文で、質問にまっすぐ答える。「はい」「いいえ」「そのとおりです」で受けずに、何がどうなのかを、主語を入れて書く（質問の前提が資料と違っていても、資料に書かれていることをそのまま書けば足りる）。「それ」「その予定」のように、質問の言葉を指す書き方をしない。
 - 「です・ます」の短い文で書く。全体で120〜350字。
-- 資料の言葉を、別の言葉に言いかえない（「最高限度」を「上限」に、「現在の制限のまま」を「今と同じ」に、「要件に適合する場合」を「条件を満たせば」にしない）。やさしくするのは、文を短く切ることと、順番を整えることでする。
+- 資料のむずかしい言い回しは、中学生にも分かるやさしい言葉に言いかえてよい（${PARAPHRASE_EXAMPLES.map(([from, to]) => `「${from}」を「${to}」に`).join("、")}）。文を短く切り、順番を整える。
+- 言いかえても、意味は変えない。資料に付いている条件（「〜の場合は」）、範囲（「一部」「〜地区では」）、段階（「案」「検討中」「予定」）、打ち消し（「〜しない」「〜の予定はない」）を落とさない。資料に書かれていない理由・結論・見通しを足さない。
+- 数字・日付と、名前（建物・場所・会社・会議・資料・制度・地区の名前）は、言いかえずに資料の書き方のまま書く。
 - 案・想定・予定であることは、「これは案の段階です。」「決まったものではありません。」「所有者の想定です。」のような短い文で添える。
 - 項目が3つ以上あるときは、行の頭に「・」を付けて並べてよい。
 - 記号で飾らない（**、#、リンク、URL、箇所の id は書かない）。

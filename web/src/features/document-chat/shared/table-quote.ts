@@ -54,6 +54,16 @@ export function attachTableHeaders(
 }
 
 /**
+ * 前の箇所から続いている表の、見出しの行（この箇所の本文には無いもの）。
+ * この箇所が表の行から始まっていなければ、続きの表は無いので、空。
+ */
+export function carriedHeaderRows(passage: TablePassage): string[] {
+  const lines = passage.text.split("\n");
+  if (!isRow(lines[0] ?? "")) return [];
+  return (passage.tableHeaders ?? []).filter((row) => !lines.includes(row));
+}
+
+/**
  * その行にかかる、見出しのセル。
  *
  * その行から上へ、表の行が続いているあいだだけ見て、いちばん近い見出しの行を使う
@@ -65,12 +75,11 @@ export function attachTableHeaders(
 function headerFor(passage: TablePassage, lineStart: number, line: string) {
   const headers = passage.tableHeaders ?? [];
   if (headers.length === 0 || headers.includes(line)) return null;
-  const lines = passage.text.split("\n");
   const above = passage.text.slice(0, lineStart).split("\n").slice(0, -1);
   const rowsAbove = above.slice(above.findLastIndex((row) => !isRow(row)) + 1);
   let candidates = rowsAbove.filter((row) => headers.includes(row)).slice(-1);
   if (candidates.length === 0 && rowsAbove.length === above.length)
-    candidates = headers.filter((row) => !lines.includes(row));
+    candidates = carriedHeaderRows(passage);
   const count = cellsOfRow(line).length;
   const matched = candidates
     .map(cellsOfRow)
