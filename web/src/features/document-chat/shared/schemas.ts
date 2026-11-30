@@ -53,6 +53,27 @@ export const modelAnswerSchema = z.object({
 });
 export type ModelAnswer = z.infer<typeof modelAnswerSchema>;
 
+/**
+ * 意味の検査（答えを、引用した箇所の文と読み比べる、2回めのAI呼び出し）の判定。
+ * - supported: その文が言っていることが、引用した箇所に書かれている
+ * - unsupported: 書かれていない、または意味が変わっている
+ * - no_claim: 資料の中身を言っていない（つなぎの言葉や、探した範囲のことわり）
+ */
+export const MEANING_VERDICTS = [
+  "supported",
+  "unsupported",
+  "no_claim",
+] as const;
+export type MeaningVerdict = (typeof MEANING_VERDICTS)[number];
+
+/** 意味の検査の出力の形。答えの文の番号（1から）と、その判定。 */
+export const meaningCheckSchema = z.object({
+  verdicts: z.array(
+    z.object({ n: z.number(), verdict: z.enum(MEANING_VERDICTS) })
+  ),
+});
+export type MeaningCheckOutput = z.infer<typeof meaningCheckSchema>;
+
 const answerSourceSchema = z.object({
   passageId: z.string(),
   docId: z.string(),
@@ -78,6 +99,8 @@ export const askResponseSchema = z.object({
   answer: chatAnswerSchema,
   /**
    * AIの答えが検査に通らなかったときの、外れた検査の一覧（「sentence_overlap 4/10」など）。
+   * 意味の検査で外れたときは「meaning 2/5」（書かれていないとされた文の数／確かめた文の数）、
+   * 意味の検査をかけられず、言葉の重なりで判定したときは「meaning unavailable」が入る。
    * 書き直させたときは、そのあとに「rewrite ok」（書き直しが通った）か、
    * 「rewrite」と書き直しで外れた検査、「rewrite failed」（書き直しを作れなかった）が続く。
    * 答えの中身はふくまない。画面には出さず、どの検査が効きすぎているかを確かめるのに使う。

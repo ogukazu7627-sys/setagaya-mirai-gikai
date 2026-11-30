@@ -7,7 +7,7 @@ import {
 import { ChatError, ChatErrorCode } from "@/features/chat/shared/types/errors";
 import { getPublicCommentActor } from "@/features/public-comment/minpaku/server/auth";
 import { consumeAnonymousRateLimit } from "@/lib/api/anonymous-rate-limit";
-import { generateDocumentAnswer } from "./ai";
+import { checkDocumentAnswerMeaning, generateDocumentAnswer } from "./ai";
 import { createDocumentChatRoutes } from "./create-routes";
 import { type DocumentChatTopicKey, documentChatKnowledge } from "./knowledge";
 
@@ -52,6 +52,14 @@ export function documentChatRoutes(key: DocumentChatTopicKey) {
       error instanceof ChatError && BUDGET_ERROR_CODES.includes(error.code),
     generateAnswer: ({ system, prompt, userId, sessionId }) =>
       generateDocumentAnswer({
+        system,
+        prompt,
+        userId,
+        sessionId,
+        topicSlug: knowledge.topic.slug,
+      }),
+    checkMeaning: ({ system, prompt, userId, sessionId }) =>
+      checkDocumentAnswerMeaning({
         system,
         prompt,
         userId,

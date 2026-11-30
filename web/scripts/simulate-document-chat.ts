@@ -1,6 +1,6 @@
 /**
  * 資料チャットに決まった質問を通して、答えの質と、検査の働きを目で確かめる道具。
- * 本番のルートの処理（資料を探す、指示文を作る、引用と数字を確かめる）をそのまま通す。
+ * 本番のルートの処理（資料を探す、指示文を作る、引用と数字を確かめる、意味を確かめる）をそのまま通す。
  * ちがうのは、利用者が仮のIDであることと、AIのつなぎ方だけ。
  *
  * 使い方（web/ で）:
@@ -13,25 +13,48 @@
  *     <番号>.answer.json（別の手段で作ったAIの返事）を読んで、検査を通した結果を出す。
  *     返事が探し直し（kind: "search"）のときは、2回めの指示文を <番号>.prompt2.txt に書き出し、
  *     <番号>.answer2.json があればそれを使う。
- *   DOCUMENT_CHAT_SIM_ONLY=09,11 を付けると、その番号の質問だけを通す。
+ *   DOCUMENT_CHAT_SIM_ONLY=09,11,m03 を付けると、その番号だけを通す。
  *
  * AIの答えが検査に通らなかったときは、本番と同じく、理由を付けた書き直しの指示文が次の回として出る
  * （--replay では <番号>.prompt2.txt か prompt3.txt。その返事を answer2.json / answer3.json に置く）。
- * 書き直しも通らなかったときは、どの検査で外れたか（数字・言葉の重なり、など）を出す。
+ * 書き直しも通らなかったときは、どの検査で外れたか（数字・意味・言葉の重なり、など）を出す。
+ *
+ * 意味の検査（答えを、引用した箇所の文と読み比べる、2回めのAI呼び出し）も、同じように通す。
+ * --replay で、答えが機械の検査を通ると、検査役への指示文を <番号>.meaning.prompt.txt に書き出して止まる。
+ * その返事（{"verdicts":[{"n":1,"verdict":"supported"}, …]}）を <番号>.meaning.json に置いて、
+ * もう一度 --replay する。2回め・3回めの答えの検査は、meaning2 / meaning3 になる。
+ *
+ * 決まった質問のあとに、意味の検査の例（document-chat-meaning-cases.ts。番号は m01 から）も通す。
+ * 手で作った答えを、機械の検査 → 意味の検査にかけ、止まるはずの作り話が止まり、
+ * 通るはずの言いかえが通るかを出す。--dump で、検査役への指示文（m01.meaning.prompt.txt）を書き出す。
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { openai } from "@ai-sdk/openai";
 import { generateText, Output } from "ai";
+import type { z } from "zod";
 import {
   createDocumentChatRoutes,
   type GenerateParams,
+  type MeaningCheckParams,
 } from "@/features/document-chat/server/create-routes";
 import { documentChatKnowledge } from "@/features/document-chat/server/knowledge";
+import { buildMeaningCheckPrompt } from "@/features/document-chat/server/meaning-prompt";
+import type { AnswerPrompt } from "@/features/document-chat/server/prompt";
 import type { AskResponse } from "@/features/document-chat/shared/api-types";
-import { inspectAnswer } from "@/features/document-chat/shared/resolve-answer";
 import {
+  MEANING_UNAVAILABLE,
+  resolveAnswerWithMeaningCheck,
+} from "@/features/document-chat/shared/meaning-check";
+import {
+  type AnswerProblem,
+  inspectAnswer,
+  type ResolveContext,
+} from "@/features/document-chat/shared/resolve-answer";
+import {
+  type MeaningCheckOutput,
   type ModelAnswer,
+  meaningCheckSchema,
   modelAnswerSchema,
 } from "@/features/document-chat/shared/schemas";
 import type {
@@ -39,6 +62,10 @@ import type {
   Passage,
 } from "@/features/document-chat/shared/types";
 import { DEFAULT_INTERVIEW_CHAT_MODEL } from "@/lib/ai/models";
+import {
+  MEANING_CASES,
+  type MeaningCase,
+} from "./document-chat-meaning-cases";
 
 type Case = { question: string; history?: HistoryMessage[] };
 
@@ -95,47 +122,86 @@ const modelId =
   process.env.DOCUMENT_CHAT_SIM_MODEL ??
   DEFAULT_INTERVIEW_CHAT_MODEL.replace(/^openai\//, "");
 
+const knowledge = documentChatKnowledge("komazawa");
+
 class Stop extends Error {}
 
-function readAnswer(file: string): ModelAnswer {
-  const raw = readFileSync(file, "utf8");
+/**
+ * AIを1回呼ぶ。ファイルを使うときは、返事のファイルを読む。
+ * 返事のファイルが無ければ（--dump のときはいつも）、指示文を書き出して止まる。
+ */
+async function callModel<T>(
+  schema: z.ZodType<T>,
+  { system, prompt }: AnswerPrompt,
+  files: { prompt: string; answer: string }
+): Promise<T> {
+  if (!usesFiles) {
+    const result = await generateText({
+      model: openai(modelId),
+      system,
+      prompt,
+      output: Output.object({ schema }),
+    });
+    return result.output;
+  }
+  const answerFile = path.join(dir, files.answer);
+  if (mode === "--dump" || !existsSync(answerFile)) {
+    const promptFile = path.join(dir, files.prompt);
+    writeFileSync(promptFile, `${system}\n\n${prompt}`);
+    throw new Stop(promptFile);
+  }
+  const raw = readFileSync(answerFile, "utf8");
   const json = raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1);
-  return modelAnswerSchema.parse(JSON.parse(json));
+  return schema.parse(JSON.parse(json));
+}
+
+function printProblems(problems: readonly AnswerProblem[]) {
+  for (const problem of problems)
+    console.log(
+      `  ※外れた検査: ${problem.code} ${problem.measure} ${problem.values?.join("・") ?? ""} ${problem.sentence ?? ""}`
+    );
+}
+
+function printVerdicts(
+  sentences: readonly string[],
+  output: MeaningCheckOutput
+) {
+  for (const { n, verdict } of output.verdicts)
+    console.log(`  意味の検査 ${n} ${verdict}: ${sentences[n - 1] ?? "?"}`);
 }
 
 async function run(index: number, item: Case) {
   const number = String(index + 1).padStart(2, "0");
   const raws: ModelAnswer[] = [];
   let round = 0;
-  let stopped = false;
+  let stopped = "";
   let provided: readonly Passage[] = [];
+  /** 指示文を書き出して止めたあとは、続きの処理（言葉の重なりでの判定や書き直し）に進ませない。 */
+  const stopAt = (error: unknown): never => {
+    if (error instanceof Stop && !stopped) stopped = error.message;
+    throw error;
+  };
+  const suffix = () => (round === 1 ? "" : String(round));
   const generateAnswer = async (params: GenerateParams) => {
-    const { system, prompt } = params;
+    if (stopped) throw new Stop();
     provided = params.provided;
     round += 1;
-    const suffix = round === 1 ? "" : String(round);
-    if (usesFiles) {
-      const promptFile = path.join(dir, `${number}.prompt${suffix}.txt`);
-      const answerFile = path.join(dir, `${number}.answer${suffix}.json`);
-      if (mode === "--dump" || !existsSync(answerFile)) {
-        writeFileSync(promptFile, `${system}\n\n${prompt}`);
-        stopped = true;
-        throw new Stop(`指示文を書き出しました: ${promptFile}`);
-      }
-      const answer = readAnswer(answerFile);
-      raws.push(answer);
-      return answer;
-    }
-    const result = await generateText({
-      model: openai(modelId),
-      system,
-      prompt,
-      output: Output.object({ schema: modelAnswerSchema }),
-    });
-    raws.push(result.output);
-    return result.output;
+    const answer = await callModel(modelAnswerSchema, params, {
+      prompt: `${number}.prompt${suffix()}.txt`,
+      answer: `${number}.answer${suffix()}.json`,
+    }).catch(stopAt);
+    raws.push(answer);
+    return answer;
   };
-  const knowledge = documentChatKnowledge("komazawa");
+  const checkMeaning = async (params: MeaningCheckParams) => {
+    if (stopped) throw new Stop();
+    const output = await callModel(meaningCheckSchema, params, {
+      prompt: `${number}.meaning${suffix()}.prompt.txt`,
+      answer: `${number}.meaning${suffix()}.json`,
+    }).catch(stopAt);
+    printVerdicts(params.sentences, output);
+    return output;
+  };
   const routes = createDocumentChatRoutes(knowledge, {
     getUser: async () => ({ id: "simulated-user" }),
     allowRequest: async () => true,
@@ -143,35 +209,46 @@ async function run(index: number, item: Case) {
     // 書き出しで止めたときは、ふつうの失敗（近い箇所を見せる）にせず、そのまま外へ出す。
     isBudgetError: (error) => error instanceof Stop,
     generateAnswer,
+    checkMeaning,
   });
 
   console.log(`\n${"=".repeat(72)}\n[${number}] ${item.question}`);
-  const response = await routes.ask(
-    new Request("http://localhost/simulate", {
-      method: "POST",
-      body: JSON.stringify({
-        sessionId: crypto.randomUUID(),
-        question: item.question,
-        history: item.history ?? [],
-      }),
-    })
-  );
+  // ルートが残す「検査で止めた」の知らせは、下で同じ中身を出すので、ここでは出さない
+  // （指示文を書き出して止めたあとの、続きの処理の知らせもまざるため）。
+  const warn = console.warn;
+  console.warn = () => {};
+  const response = await routes
+    .ask(
+      new Request("http://localhost/simulate", {
+        method: "POST",
+        body: JSON.stringify({
+          sessionId: crypto.randomUUID(),
+          question: item.question,
+          history: item.history ?? [],
+        }),
+      })
+    )
+    .finally(() => {
+      console.warn = warn;
+    });
   if (stopped) {
-    console.log(`（指示文を書き出して止めました。回: ${round}）`);
+    console.log(`（指示文を書き出して止めました: ${stopped}）`);
     return;
   }
-  const { answer } = (await response.json()) as AskResponse;
+  const { answer, diagnostics } = (await response.json()) as AskResponse;
   for (const raw of raws)
     console.log(
       `  AIの返事: kind=${raw.kind}${raw.searchQueries.length ? ` 探す言葉=${raw.searchQueries.join(" / ")}` : ""}`
     );
   console.log(`  結果: ${answer.status}`);
+  if (diagnostics) console.log(`  検査の結果: ${diagnostics.join(", ")}`);
   console.log(`  ${answer.text.replaceAll("\n", "\n  ")}`);
   const last = raws.at(-1);
   if (last?.kind === "answer" && answer.status !== "answered") {
     console.log(
       `  ※検査で止めた。AIの元の文: ${last.answer}\n  ※AIの引用: ${JSON.stringify(last.citations)}`
     );
+    // 意味の検査で止めたときは、上の「意味の検査」の行に出ている。ここでは機械の検査の結果を出す。
     const { problems, rejectedCitations } = inspectAnswer(last, {
       subject: knowledge.topic.subject,
       question: item.question,
@@ -179,10 +256,7 @@ async function run(index: number, item: Case) {
       nearest: [],
       documents: knowledge.topic.documents,
     });
-    for (const problem of problems)
-      console.log(
-        `  ※外れた検査: ${problem.code} ${problem.measure} ${problem.values?.join("・") ?? ""} ${problem.sentence ?? ""}`
-      );
+    printProblems(problems);
     if (rejectedCitations.length > 0)
       console.log(`  ※認めなかった引用: ${rejectedCitations.join(", ")}`);
   }
@@ -192,12 +266,103 @@ async function run(index: number, item: Case) {
     );
 }
 
+/** 意味の検査の例を1つ通す。止まる・通るが、見こみどおりだったかを返す（途中で止めたら null）。 */
+async function runMeaningCase(index: number, item: MeaningCase) {
+  const number = `m${String(index + 1).padStart(2, "0")}`;
+  const documents = item.fixture?.documents ?? knowledge.topic.documents;
+  const provided =
+    item.fixture?.passages ??
+    item.citations.map(({ passageId }) => {
+      const passage = knowledge.index.byId.get(passageId);
+      if (!passage) throw new Error(`箇所が見つかりません: ${passageId}`);
+      return passage;
+    });
+  const context: ResolveContext = {
+    subject: knowledge.topic.subject,
+    question: item.question ?? "",
+    provided,
+    nearest: [],
+    documents,
+  };
+  const model: ModelAnswer = {
+    kind: "answer",
+    answer: item.answer,
+    citations: item.citations,
+    searchQueries: [],
+  };
+
+  console.log(
+    `\n${"=".repeat(72)}\n[${number}] ${item.label}（見こみ: ${item.expect}）`
+  );
+  console.log(`  答え: ${item.answer}`);
+  // 意味の検査が無かったころの検査（言葉の重なり）なら、どうなっていたか。
+  const before = inspectAnswer(model, context);
+  console.log(
+    `  言葉の重なりだけの検査なら: ${before.problems.length === 0 ? "通る" : "止まる"}`
+  );
+  printProblems(before.problems);
+
+  let stopped = "";
+  const resolved = await resolveAnswerWithMeaningCheck(
+    model,
+    context,
+    async (input) => {
+      try {
+        const output = await callModel(
+          meaningCheckSchema,
+          buildMeaningCheckPrompt({ ...input, documents }),
+          {
+            prompt: `${number}.meaning.prompt.txt`,
+            answer: `${number}.meaning.json`,
+          }
+        );
+        printVerdicts(input.sentences, output);
+        return output;
+      } catch (error) {
+        if (!(error instanceof Stop)) throw error;
+        stopped = error.message;
+        return null;
+      }
+    }
+  );
+  if (stopped) {
+    console.log(`（指示文を書き出して止めました: ${stopped}）`);
+    return null;
+  }
+  const result = resolved.answer.status === "answered" ? "pass" : "stop";
+  const unavailable = resolved.diagnostics.includes(MEANING_UNAVAILABLE);
+  console.log(
+    `  結果: ${result}${resolved.diagnostics.length ? `（${resolved.diagnostics.join(", ")}）` : ""}`
+  );
+  if (unavailable)
+    console.log("  ※検査役の返事の形が合わず、言葉の重なりで判定した");
+  const ok = result === item.expect && !unavailable;
+  console.log(ok ? "  → 見こみどおり" : "  → ★見こみとちがう");
+  return ok;
+}
+
+/** 「9」「09」「m3」「m03」を、同じ番号として比べられる形にする。 */
+function caseKey(value: string) {
+  return value.trim().replace(/^(m?)0+(?=\d)/, "$1");
+}
+
 async function main() {
   if (usesFiles && !dir) throw new Error("フォルダを指定してください");
   if (dir) mkdirSync(dir, { recursive: true });
-  const only = process.env.DOCUMENT_CHAT_SIM_ONLY?.split(",").map(Number);
+  const only = process.env.DOCUMENT_CHAT_SIM_ONLY?.split(",").map(caseKey);
+  const wanted = (key: string) => !only || only.includes(key);
   for (const [index, item] of CASES.entries())
-    if (!only || only.includes(index + 1)) await run(index, item);
+    if (wanted(String(index + 1))) await run(index, item);
+
+  const results: (boolean | null)[] = [];
+  for (const [index, item] of MEANING_CASES.entries())
+    if (wanted(`m${index + 1}`))
+      results.push(await runMeaningCase(index, item));
+  const judged = results.filter((result) => result !== null);
+  if (judged.length > 0)
+    console.log(
+      `\n意味の検査の例: ${judged.filter(Boolean).length}/${judged.length} が見こみどおり`
+    );
 }
 
 main().catch((error) => {

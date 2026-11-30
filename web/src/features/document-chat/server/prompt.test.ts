@@ -191,6 +191,36 @@ describe("buildAnswerPrompt", () => {
     expect(prompt).toContain("引用が長すぎるものがあった");
   });
 
+  it("意味の検査で外れた文は、その文を示して、意味を直すか消すように伝える", () => {
+    const { prompt } = buildParts({
+      allowSearch: false,
+      retry: {
+        answer: "区は、影響評価を実施する予定です。<x>",
+        inspection: {
+          sources: [],
+          rejectedCitations: [],
+          problems: [
+            {
+              code: "meaning",
+              measure: "2/3",
+              values: [
+                "区は、影響評価を実施する予定です。",
+                "<x>心配はいりません。",
+              ],
+            },
+          ],
+        },
+      },
+    });
+    expect(prompt).toContain(
+      "- 次の文は、引用した箇所に書かれていないか、引用した箇所と意味が変わっている"
+    );
+    expect(prompt).toContain(
+      "「区は、影響評価を実施する予定です。」「&lt;x&gt;心配はいりません。」"
+    );
+    expect(prompt).toContain("どちらもできない文は消す");
+  });
+
   it("書き直しでないときは、前の答えの欄を入れない", () => {
     expect(build()).not.toContain("previous_answer");
   });
@@ -205,12 +235,31 @@ describe("buildAnswerPrompt", () => {
     expect(build()).toContain("（まだ無い）");
   });
 
-  it("引用した箇所の言葉で書くこと、引用していない箇所の数字を書かないことを伝える", () => {
+  it("引用した箇所に書かれていることだけを書くこと、引用していない箇所の数字を書かないことを伝える", () => {
     const { system } = buildParts();
-    // 検査は、答えを1文ずつ、引用した箇所の文と照らす。AIがそれを知らずに言いかえると、正しい答えまで止まる。
-    expect(system).toContain("引用した箇所に出てくる言葉をそのまま使って");
+    expect(system).toContain(
+      "引用した箇所（citations に入れた箇所）に書かれていることだけ"
+    );
     expect(system).toContain("引用していない箇所にしか出てこない数字");
-    expect(system).toContain("別の言葉に言いかえない");
+  });
+
+  it("やさしい言葉に言いかえてよいが、意味は変えないことを伝える", () => {
+    const { system } = buildParts();
+    // 文の意味は、検査役のAIが引用した箇所と読み比べる。言葉をそろえることまでは求めない。
+    expect(system).toContain("やさしい言葉に言いかえてよい");
+    expect(system).toContain("言いかえても、意味は変えない");
+    expect(system).toContain(
+      "打ち消し（「〜しない」「〜の予定はない」）を落とさない"
+    );
+    expect(system).not.toContain("別の言葉に言いかえない");
+    expect(system).not.toContain("引用した箇所に出てくる言葉をそのまま使って");
+  });
+
+  it("数字・日付・名前は、言いかえずに資料の書き方のまま書くように伝える", () => {
+    const { system } = buildParts();
+    expect(system).toContain(
+      "数字・日付と、名前（建物・場所・会社・会議・資料・制度・地区の名前）は、言いかえずに資料の書き方のまま書く"
+    );
   });
 
   it("評価を求める言葉が混ざった質問では、事実だけ答えて、決まった1文でことわるように伝える", () => {

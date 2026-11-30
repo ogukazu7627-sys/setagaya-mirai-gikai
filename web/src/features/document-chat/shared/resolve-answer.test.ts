@@ -8,8 +8,11 @@ import {
 } from "./fixed-lines";
 import {
   ANSWER_LIMITS,
+  citedPassages,
+  claimSentences,
   claimsAbsenceFromAllDocuments,
   excerptOf,
+  inspectAnswer,
   inspectCitations,
   quoteInFullSentence,
   type ResolveContext,
@@ -641,6 +644,18 @@ describe("resolveAnswerWithDiagnostics（どの検査で止めたか）", () => 
     for (const line of diagnostics)
       expect(line).toMatch(/^[a-z_]+(?: [a-z_]+)?(?: \d+(?:\/\d+)?[件字]?)?$/);
   });
+
+  it("意味の検査で止めたら、外れた文の数と確かめた文の数だけを返す", () => {
+    const { diagnostics } = resolveAnswerWithDiagnostics(
+      answer({
+        answer:
+          "北東側の壁面の位置の制限を、2.5mから15mに強化する案です。また、マンションの販売は来年の春に始まる見込みです。",
+      }),
+      context,
+      { by: "meaning", verdicts: ["supported", "unsupported"] }
+    );
+    expect(diagnostics).toEqual(["meaning 1/2"]);
+  });
 });
 
 describe("claimsAbsenceFromAllDocuments", () => {
@@ -888,6 +903,123 @@ describe("resolveAnswer（だれの言葉か）", () => {
       { ...context, provided: [opinion, ward] }
     );
     expect(resolved.status).toBe("answered");
+  });
+});
+
+describe("claimSentences（資料と照らす文）", () => {
+  it("答えを1文ずつに分け、行の頭が「・」の項目も1文として数える", () => {
+    expect(
+      claimSentences("次の2つです。\n・壁面の位置の制限\n・高さの最高限度")
+    ).toEqual(["次の2つです。", "・壁面の位置の制限", "・高さの最高限度"]);
+  });
+
+  it("評価をことわる決まった1文は、資料と照らさない", () => {
+    expect(
+      claimSentences(
+        `壁面の位置の制限を強化する案です。${NO_JUDGEMENT_SENTENCE}`
+      )
+    ).toEqual(["壁面の位置の制限を強化する案です。"]);
+  });
+
+  it("決まった1文と一字でも違う文は、資料と照らす", () => {
+    expect(
+      claimSentences("大丈夫かどうかの判断は、このAIではお答えしていません。")
+    ).toHaveLength(1);
+  });
+});
+
+describe("citedPassages（引用した箇所）", () => {
+  const source = (passageId: string) => ({
+    passageId,
+    docId: "d1",
+    page: 1,
+    quote: "",
+    context: "",
+    fromImage: false,
+  });
+
+  it("引用した箇所だけを、渡した順で返す", () => {
+    expect(
+      citedPassages([source("d2-p2"), source("d1-p30")], context.provided)
+    ).toEqual([wall, units]);
+  });
+
+  it("同じ箇所を2回引用していても、1つにする", () => {
+    expect(
+      citedPassages([source("d1-p30"), source("d1-p30")], context.provided)
+    ).toEqual([wall]);
+  });
+
+  it("渡していない箇所の id は、ふくめない", () => {
+    expect(citedPassages([source("x9-p9")], context.provided)).toEqual([]);
+  });
+});
+
+describe("inspectAnswer（何で裏づけを確かめるか）", () => {
+  const unrelated = answer({
+    answer: "区は、旧林愛作邸を取り壊すことを正式に決めました。",
+  });
+  const codes = (inspection: ReturnType<typeof inspectAnswer>) =>
+    inspection.problems.map((problem) => problem.code);
+
+  it("何も指定しなければ、言葉の重なりで見る", () => {
+    expect(codes(inspectAnswer(unrelated, context))).toEqual([
+      "sentence_overlap",
+      "answer_overlap",
+    ]);
+  });
+
+  it("意味の検査にかける前は、数字と日付だけを見る（言葉の重なりは見ない）", () => {
+    expect(codes(inspectAnswer(unrelated, context, { by: "numbers" }))).toEqual(
+      []
+    );
+    expect(
+      codes(
+        inspectAnswer(
+          answer({ answer: "建物は8階建てになります。" }),
+          context,
+          { by: "numbers" }
+        )
+      )
+    ).toEqual(["number"]);
+  });
+
+  it("意味の検査で「書かれていない」とされた文を、外れた文として数える", () => {
+    const { problems } = inspectAnswer(unrelated, context, {
+      by: "meaning",
+      verdicts: ["unsupported"],
+    });
+    expect(problems).toEqual([
+      { code: "meaning", measure: "1/1", values: [unrelated.answer] },
+    ]);
+  });
+
+  it("判定の足りない文は、確かめられていないので「書かれていない」と同じに扱う", () => {
+    const { problems } = inspectAnswer(
+      answer({
+        answer:
+          "壁面の位置の制限を、2.5mから15mに強化する案です。北東側の話です。",
+      }),
+      context,
+      { by: "meaning", verdicts: ["supported"] }
+    );
+    expect(problems).toEqual([
+      { code: "meaning", measure: "1/2", values: ["北東側の話です。"] },
+    ]);
+  });
+
+  it("意味の検査のあとも、引用の合わない答えや、資料ぜんたいに無いという言い切りは外れとする", () => {
+    expect(
+      codes(
+        inspectAnswer(
+          answer({
+            answer: "資料には、建物の階数は書かれていません。",
+          }),
+          context,
+          { by: "meaning", verdicts: ["supported"] }
+        )
+      )
+    ).toEqual(["absence_claim"]);
   });
 });
 

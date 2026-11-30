@@ -9,13 +9,21 @@ import {
   retrieveAgain,
 } from "../shared/knowledge";
 import {
+  type CheckMeaning,
+  resolveAnswerWithMeaningCheck,
+} from "../shared/meaning-check";
+import {
   type ResolveContext,
   type ResolvedAnswer,
-  resolveAnswerWithDiagnostics,
   resolveGenerationFailure,
 } from "../shared/resolve-answer";
-import { askRequestSchema, type ModelAnswer } from "../shared/schemas";
+import {
+  askRequestSchema,
+  type MeaningCheckOutput,
+  type ModelAnswer,
+} from "../shared/schemas";
 import type { ChatAnswer, Passage } from "../shared/types";
+import { buildMeaningCheckPrompt } from "./meaning-prompt";
 import { type AnswerRetry, buildAnswerPrompt } from "./prompt";
 
 export type GenerateParams = {
@@ -29,6 +37,17 @@ export type GenerateParams = {
   provided: readonly Passage[];
 };
 
+export type MeaningCheckParams = {
+  /** 検査役のAIへの決まり。 */
+  system: string;
+  /** 答えが引用した箇所と、答えの文（どちらもデータ）。 */
+  prompt: string;
+  userId: string;
+  sessionId: string;
+  /** 検査にかける文。AIを使わない見本が、返事を作るのに使う。 */
+  sentences: readonly string[];
+};
+
 export type DocumentChatDeps = {
   getUser: () => Promise<{ id: string } | null>;
   /** 短い時間に送りすぎていないか。送りすぎなら false。 */
@@ -37,6 +56,11 @@ export type DocumentChatDeps = {
   checkBudgets: () => Promise<void>;
   isBudgetError: (error: unknown) => boolean;
   generateAnswer: (params: GenerateParams) => Promise<ModelAnswer>;
+  /**
+   * 答えの文が、引用した箇所に書かれていることと同じ意味かを、もう一度AIを呼んで確かめる。
+   * 呼べなかったときは例外を投げる（そのときは、言葉の重なりの検査で判定する）。
+   */
+  checkMeaning: (params: MeaningCheckParams) => Promise<MeaningCheckOutput>;
 };
 
 const MESSAGES = {
@@ -128,6 +152,29 @@ export function createDocumentChatRoutes(
       });
 
     /**
+     * 検査役のAIを呼ぶ。呼べなかったとき（失敗・利用上限）は null を返し、
+     * 失敗の種類だけをログに残す（答えの文は出さない）。
+     */
+    const checkMeaning: CheckMeaning = async (input) => {
+      try {
+        return await deps.checkMeaning({
+          ...buildMeaningCheckPrompt({ ...input, documents: topic.documents }),
+          userId: user.id,
+          sessionId,
+          sentences: input.sentences,
+        });
+      } catch (error) {
+        if (!deps.isBudgetError(error))
+          console.error("Document chat meaning check failed", errorKind(error));
+        return null;
+      }
+    };
+
+    /** AIの返事を、機械の検査と意味の検査にかける。 */
+    const check = (model: ModelAnswer, found: Retrieved) =>
+      resolveAnswerWithMeaningCheck(model, context(found), checkMeaning);
+
+    /**
      * 検査に通らなかった答えを、理由を伝えて1回だけ書き直させる。
      * 書き直した答えも同じ検査にかけ、通ったときだけ出す。
      * 通らなければ（AIを呼べなかったときも）、最初の結果（AIが根拠に選んだ資料の文）を見せる。
@@ -150,7 +197,7 @@ export function createDocumentChatRoutes(
           console.error("Document chat rewrite failed", errorKind(error));
         return firstJson(["rewrite failed"]);
       }
-      const second = resolveAnswerWithDiagnostics(model, context(found));
+      const second = await check(model, found);
       if (second.answer.status !== "answered") {
         console.warn(
           "Document chat rewrite withheld",
@@ -158,7 +205,11 @@ export function createDocumentChatRoutes(
         );
         return firstJson(["rewrite", ...second.diagnostics]);
       }
-      return answerJson(second.answer, [...first.diagnostics, "rewrite ok"]);
+      return answerJson(second.answer, [
+        ...first.diagnostics,
+        "rewrite ok",
+        ...second.diagnostics,
+      ]);
     };
 
     /**
@@ -184,8 +235,9 @@ export function createDocumentChatRoutes(
           retrieveAgain(knowledge, found, model.searchQueries),
           false
         );
-      const resolved = resolveAnswerWithDiagnostics(model, context(found));
-      if (resolved.diagnostics.length === 0) return answerJson(resolved.answer);
+      const resolved = await check(model, found);
+      if (!resolved.inspection)
+        return answerJson(resolved.answer, resolved.diagnostics);
       // どの検査で止めたかだけを残す（質問や答えの中身は出さない）。
       console.warn(
         "Document chat answer withheld",

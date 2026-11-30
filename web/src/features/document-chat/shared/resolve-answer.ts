@@ -12,7 +12,7 @@ import {
   findUngroundedKanjiNumbers,
   findUngroundedNumbers,
 } from "./numbers";
-import type { ModelAnswer } from "./schemas";
+import type { MeaningVerdict, ModelAnswer } from "./schemas";
 import { SPEAKERS, speakerOf } from "./speaker";
 import { termOverlap } from "./term-overlap";
 import { eraVariants, findQuoteSpan, flatten, normalizeForMatch } from "./text";
@@ -26,17 +26,23 @@ import type {
 /**
  * AIの返事を、画面に出してよい答えに組み立てる。
  *
- * AIの文をそのまま信じない。次のことを機械で確かめ、ひとつでも外れたら答えを出さず、
+ * AIの文をそのまま信じない。次のことを確かめ、ひとつでも外れたら答えを出さず、
  * 資料の文そのもの（AIが根拠に選んだ箇所と、質問に近い箇所）を見せる。
+ *
+ * まず、機械で確かめる。
  * 1. 引用が、AIに渡した箇所に、そのままの文字である（否定の手前で切った引用は認めない）
  * 2. 答えの中の数字・日付が、引用した箇所にある（質問に書かれた数字は根拠にしない）
- * 3. 答えの言葉が、引用した箇所の言葉と重なっている（引用と関係のない話を止める）
- * 4. 「資料には書かれていない」と言い切っていない（AIが読んだのは資料の一部だけなので）
- * 5. 参加者や所有者の言葉だけを根拠に、「区は〜」と書いていない
- * 6. 長すぎない、リンクを書いていない
+ * 3. 「資料には書かれていない」と言い切っていない（AIが読んだのは資料の一部だけなので）
+ * 4. 参加者や所有者の言葉だけを根拠に、「区は〜」と書いていない
+ * 5. 長すぎない、リンクを書いていない
  *
- * 確かめられるのは、文字・数字・言葉の重なりまで。
- * 文の意味が資料と同じか（言いかえで意味が変わっていないか）までは、機械では確かめられない。
+ * ここまでを通った答えだけを、意味の検査（meaning-check.ts。2回めのAI呼び出し）にかける。
+ * 6. 答えの1文1文が言っていることが、引用した箇所に書かれている（言いかえで意味が変わっていない）
+ *
+ * 意味の検査をかけられなかったとき（AIを呼べない・利用上限）は、かわりに言葉の重なりを機械で見る。
+ * 7. 答えの言葉が、引用した箇所の言葉と重なっている（1文ごと5割、ぜんたい6割）
+ *
+ * 意味の検査もAIなので、間違うことがある。言葉の重なりは、正しい言いかえと作り話を分けられない。
  * だから画面では、答えの下に、根拠の文を資料のまま（文の切れ目まで）必ず見せる。
  */
 
@@ -50,9 +56,12 @@ export const ANSWER_LIMITS = {
   quoteShown: 240,
   related: 3,
   relatedExcerpt: 140,
-  /** 1文ごとの、言葉の重なりの下限。これより低い文があれば、答えを出さない。 */
+  /**
+   * 1文ごとの、言葉の重なりの下限。これより低い文があれば、答えを出さない。
+   * 意味の検査をかけられなかったときと、意味の検査が「資料の中身を言っていない」とした文に使う。
+   */
   sentenceOverlap: 0.5,
-  /** 答えぜんたいの、言葉の重なりの下限。 */
+  /** 答えぜんたいの、言葉の重なりの下限。意味の検査をかけられなかったときだけ使う。 */
   answerOverlap: 0.6,
   /** 言葉の重なりを見るのは、数えられる組がこの数以上ある文だけ（短い文は割合がぶれるため）。 */
   overlapMinPairs: 6,
@@ -255,18 +264,21 @@ export function verifyCitations(
 
 type Cited = { passage: Passage; doc?: SourceDocument };
 
-function citedPassages(
+/** 引用した箇所（同じ箇所を2回引用していても1つ）。 */
+export function citedPassages(
   sources: readonly AnswerSource[],
-  context: ResolveContext
+  provided: readonly Passage[]
+): Passage[] {
+  const cited = new Set(sources.map((source) => source.passageId));
+  return provided.filter((passage) => cited.has(passage.id));
+}
+
+function withDocuments(
+  passages: readonly Passage[],
+  documents: readonly SourceDocument[]
 ): Cited[] {
-  const passages = new Map(
-    context.provided.map((passage) => [passage.id, passage])
-  );
-  const documents = new Map(context.documents.map((doc) => [doc.id, doc]));
-  return sources.flatMap((source) => {
-    const passage = passages.get(source.passageId);
-    return passage ? [{ passage, doc: documents.get(passage.docId) }] : [];
-  });
+  const byId = new Map(documents.map((doc) => [doc.id, doc]));
+  return passages.map((passage) => ({ passage, doc: byId.get(passage.docId) }));
 }
 
 /** 答えの数字と言葉を照らす先。引用した箇所の文と見出し、その資料の名前と時期。 */
@@ -318,7 +330,8 @@ export type AnswerProblemCode =
   | "number"
   | "date"
   | "sentence_overlap"
-  | "answer_overlap";
+  | "answer_overlap"
+  | "meaning";
 
 export type AnswerProblem = {
   code: AnswerProblemCode;
@@ -326,7 +339,10 @@ export type AnswerProblem = {
   measure: string;
   /** 外れた文。答えの中身なので、AIへの書き直しの指示と、試しの道具でだけ使う（返事やログには出さない）。 */
   sentence?: string;
-  /** 引用した箇所に無かった数字・日付。これも答えの中身。 */
+  /**
+   * 外れた中身。number・date では、引用した箇所に無かった数字・日付。
+   * meaning では、意味の検査で「書かれていない」とされた文。これも答えの中身。
+   */
   values?: string[];
 };
 
@@ -342,18 +358,63 @@ function isNoJudgementSentence(sentence: string) {
   return normalizeForMatch(sentence) === NO_JUDGEMENT;
 }
 
-/** 答えの文のうち、引用した箇所で裏づけられない所（数字・日付・言葉の重なり）。 */
+/**
+ * 資料と照らす文。答えを1文ずつに分け、評価をことわる決まった1文を除いたもの。
+ * 意味の検査には、この並びのまま番号を付けて渡す。
+ */
+export function claimSentences(text: string) {
+  return splitSentences(text).filter(
+    (sentence) => !isNoJudgementSentence(sentence)
+  );
+}
+
+/**
+ * 答えの文が、引用した箇所に裏づけられているかを、何で確かめるか。
+ * - numbers: 数字と日付だけ。意味の検査にかける前に使う。
+ * - overlap: 数字と日付に加えて、言葉の重なり（1文ごと5割・ぜんたい6割）。
+ *   意味の検査をかけられなかったときに使う。
+ * - meaning: 数字と日付に加えて、意味の検査の判定（claimSentences の並び）。
+ */
+export type Grounding =
+  | { by: "numbers" }
+  | { by: "overlap" }
+  | { by: "meaning"; verdicts: readonly MeaningVerdict[] };
+
+/**
+ * その文の、言葉の重なりの下限。見ないときは null。
+ *
+ * 意味の検査が「書かれている」とした文は、意味を確かめてあるので、言葉の重なりは見ない。
+ * やさしい言いかえは重なりが小さく（「条件を満たせば」は「要件に適合する場合」とほとんど重ならない）、
+ * 作り話と割合で分けられないので、低い下限も残さない。
+ * 「今回探した箇所には、〜は見当たりませんでした」の文も、検査役が「〜」を引用した箇所と照らしているので、同じに扱う。
+ *
+ * それ以外の「資料の中身を言っていない」とされた文は、意味を確かめていない。本当に決まった言い回しだけの文かを、
+ * 言葉の重なりで見る（作り話を「中身を言っていない文」として通されないようにするため）。
+ */
+function overlapFloor(
+  grounding: Grounding,
+  sentence: string,
+  verdict?: MeaningVerdict
+) {
+  if (grounding.by === "overlap") return ANSWER_LIMITS.sentenceOverlap;
+  if (verdict === "no_claim" && !isScopedAbsence(sentence))
+    return ANSWER_LIMITS.sentenceOverlap;
+  return null;
+}
+
+/** 答えの文のうち、引用した箇所で裏づけられない所（数字・日付・意味・言葉の重なり）。 */
 function groundingProblems(
   sentences: readonly string[],
   cited: readonly Cited[],
-  question: string
+  question: string,
+  grounding: Grounding
 ): AnswerProblem[] {
   const base = groundingTexts(cited);
   const problems: AnswerProblem[] = [];
+  const unsupported: string[] = [];
   let total = 0;
   let covered = 0;
-  for (const sentence of sentences) {
-    if (isNoJudgementSentence(sentence)) continue;
+  for (const [index, sentence] of sentences.entries()) {
     // 「〜は、今回探した箇所には見当たりませんでした」と言うときだけ、質問の言葉と数字を使ってよい。
     // それ以外の文で質問の数字を認めると、利用者が書いた数字を、資料の数字のように言い直せてしまう。
     const ground = isScopedAbsence(sentence) ? [...base, question] : base;
@@ -376,10 +437,18 @@ function groundingProblems(
         sentence,
         values: dates,
       });
+    // 判定の無い文は、確かめられていないので「書かれていない」と同じに扱う。
+    const verdict =
+      grounding.by === "meaning"
+        ? (grounding.verdicts[index] ?? "unsupported")
+        : undefined;
+    if (verdict === "unsupported") unsupported.push(sentence);
+    const floor = overlapFloor(grounding, sentence, verdict);
+    if (floor === null) continue;
     const overlap = termOverlap(sentence, ground);
     if (
       overlap.total >= ANSWER_LIMITS.overlapMinPairs &&
-      overlap.covered / overlap.total < ANSWER_LIMITS.sentenceOverlap
+      overlap.covered / overlap.total < floor
     )
       problems.push({
         code: "sentence_overlap",
@@ -389,8 +458,18 @@ function groundingProblems(
     total += overlap.total;
     covered += overlap.covered;
   }
-  if (total > 0 && covered / total < ANSWER_LIMITS.answerOverlap)
+  if (
+    grounding.by === "overlap" &&
+    total > 0 &&
+    covered / total < ANSWER_LIMITS.answerOverlap
+  )
     problems.push({ code: "answer_overlap", measure: `${covered}/${total}` });
+  if (unsupported.length > 0)
+    problems.push({
+      code: "meaning",
+      measure: `${unsupported.length}/${sentences.length}`,
+      values: unsupported,
+    });
   return problems;
 }
 
@@ -434,17 +513,24 @@ export type AnswerInspection = {
   rejectedCitations: CitationRejection[];
 };
 
-/** AIの答えを、引用した箇所と照らして確かめる。 */
+/**
+ * AIの答えを、引用した箇所と照らして確かめる。
+ * grounding を省くと、意味の検査なし（言葉の重なりで見る）で確かめる。
+ */
 export function inspectAnswer(
   model: ModelAnswer,
-  context: ResolveContext
+  context: ResolveContext,
+  grounding: Grounding = { by: "overlap" }
 ): AnswerInspection {
   const text = model.answer.trim();
   const { verified: sources, rejected: rejectedCitations } = inspectCitations(
     model.citations,
     context.provided
   );
-  const cited = citedPassages(sources, context);
+  const cited = withDocuments(
+    citedPassages(sources, context.provided),
+    context.documents
+  );
   const sentences = splitSentences(text);
   const problems: AnswerProblem[] = [];
   if (text.length === 0) problems.push({ code: "empty", measure: "" });
@@ -460,7 +546,14 @@ export function inspectAnswer(
     problems.push({ code: "absence_claim", measure: "", sentence });
   if (attributesOthersToWard(sentences, cited))
     problems.push({ code: "ward_attribution", measure: "" });
-  problems.push(...groundingProblems(sentences, cited, context.question));
+  problems.push(
+    ...groundingProblems(
+      claimSentences(text),
+      cited,
+      context.question,
+      grounding
+    )
+  );
   return { sources, problems, rejectedCitations };
 }
 
@@ -485,10 +578,14 @@ export type ResolvedAnswer = {
   inspection?: AnswerInspection;
 };
 
-/** AIの返事を、画面に出してよい答えにする。検査で止めたときは、どの検査で外れたかも返す。 */
+/**
+ * AIの返事を、画面に出してよい答えにする。検査で止めたときは、どの検査で外れたかも返す。
+ * grounding を省くと、意味の検査なし（言葉の重なりで見る）で確かめる。
+ */
 export function resolveAnswerWithDiagnostics(
   model: ModelAnswer,
-  context: ResolveContext
+  context: ResolveContext,
+  grounding?: Grounding
 ): ResolvedAnswer {
   const fixed = (answer: ChatAnswer): ResolvedAnswer => ({
     answer,
@@ -517,7 +614,7 @@ export function resolveAnswerWithDiagnostics(
       related: relatedSources(context.nearest),
     });
 
-  const inspection = inspectAnswer(model, context);
+  const inspection = inspectAnswer(model, context, grounding);
   if (inspection.problems.length > 0)
     return {
       answer: withheld(context, WITHHELD_LINE, inspection.sources),
