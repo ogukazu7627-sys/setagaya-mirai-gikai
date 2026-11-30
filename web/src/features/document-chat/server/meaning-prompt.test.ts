@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { testDocument, testPassage } from "../shared/test-helpers";
+import {
+  TABLE_ROWS,
+  testDocument,
+  testPassage,
+  testTablePassage,
+} from "../shared/test-helpers";
 import { buildMeaningCheckPrompt } from "./meaning-prompt";
-import { buildAnswerPrompt, PARAPHRASE_EXAMPLES } from "./prompt";
+import {
+  buildAnswerPrompt,
+  CARRIED_HEADER_ATTRIBUTE,
+  PARAPHRASE_EXAMPLES,
+} from "./prompt";
 
 const documents = [
   testDocument({
@@ -55,6 +64,35 @@ describe("buildMeaningCheckPrompt", () => {
       '<passage id="d1-p16" 資料="第3回意見交換会 開催記録" 種類="開催記録・議事要旨" 時期="令和8年5月" ページ="16" 見出し="⑤総合的判断資料 ＞ ご意見及びご質問" だれの言葉="参加者（周辺住民など）の意見・質問">'
     );
     expect(prompt).toContain('だれの言葉="区の説明・考え"');
+  });
+
+  it("表が前の箇所から続いている箇所には、列の見出しの行を札で付ける", () => {
+    const continued = testPassage({
+      id: "d1-p1-4",
+      text: TABLE_ROWS.land,
+      tableHeaders: [TABLE_ROWS.header],
+    });
+    const { system, prompt } = build(["文です。"], [continued]);
+    expect(prompt).toContain(
+      `${CARRIED_HEADER_ATTRIBUTE}="${TABLE_ROWS.header}">\n${TABLE_ROWS.land}`
+    );
+    // 札の読み方は、決まりに書いてある。
+    expect(system).toContain(`札「${CARRIED_HEADER_ATTRIBUTE}」`);
+  });
+
+  it("見出しの行が本文にある箇所には、見出しの札を付けない", () => {
+    const { prompt } = build(["文です。"], [testTablePassage()]);
+    expect(prompt).toContain(TABLE_ROWS.header);
+    expect(prompt).not.toContain(`${CARRIED_HEADER_ATTRIBUTE}=`);
+  });
+
+  it("続きの表の見出しが2つある箇所には、札を付けない（どの表の見出しか決まらない）", () => {
+    const two = testPassage({
+      text: TABLE_ROWS.land,
+      tableHeaders: [TABLE_ROWS.header, "項目 | 1日目 | 2日目"],
+    });
+    const { prompt } = build(["文です。"], [two]);
+    expect(prompt).not.toContain(`${CARRIED_HEADER_ATTRIBUTE}=`);
   });
 
   it("答えの文と資料の文の中のタグは、効かない形にして渡す", () => {

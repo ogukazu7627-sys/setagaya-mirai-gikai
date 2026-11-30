@@ -1,16 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { inspectMechanically } from "../shared/resolve-answer";
+import { attachTableHeaders } from "../shared/table-quote";
 import type { Passage } from "../shared/types";
 import passages1 from "./data/passages-1.json";
 import passages2 from "./data/passages-2.json";
 import { MEANING_CASES } from "./meaning-cases";
-import { KOMAZAWA_TOPIC } from "./topic";
+import { KOMAZAWA_SEARCH, KOMAZAWA_TOPIC } from "./topic";
 
+// 本番と同じように、表の見出しの行を箇所に付けてから使う。
 const passages = new Map(
-  ([...passages1, ...passages2] as Passage[]).map((passage) => [
-    passage.id,
-    passage,
-  ])
+  attachTableHeaders(
+    [...passages1, ...passages2] as Passage[],
+    KOMAZAWA_SEARCH.tableHeaders
+  ).map((passage) => [passage.id, passage])
 );
 
 describe("意味の検査の例（MEANING_CASES）", () => {

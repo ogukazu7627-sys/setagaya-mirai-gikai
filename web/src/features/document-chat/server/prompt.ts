@@ -7,6 +7,7 @@ import type {
   CitationRejection,
 } from "../shared/resolve-answer";
 import { speakerOf } from "../shared/speaker";
+import { carriedHeaderRows } from "../shared/table-quote";
 import {
   type HistoryMessage,
   type Passage,
@@ -22,13 +23,23 @@ export function escapeXml(value: string) {
     .replaceAll('"', "&quot;");
 }
 
-/** 資料の箇所を、資料の名前・時期・見出し・だれの言葉かの札つきで渡す形にする。 */
+/** 表が前の箇所から続いている箇所に付ける、列の見出しの札の名前。 */
+export const CARRIED_HEADER_ATTRIBUTE = "前の箇所から続く表の見出し";
+
+/**
+ * 資料の箇所を、資料の名前・時期・見出し・だれの言葉かの札つきで渡す形にする。
+ * carriedTableHeaders を立てると、表が前の箇所から続いている箇所に、列の見出しの行（資料の文のまま）も札で付ける。
+ * 付けるのは、見出しの行が1つに決まるときだけ（2つ以上あると、どの表の見出しかを読み手が決められない）。
+ */
 export function passageBlock(
   passage: Passage,
-  documents: ReadonlyMap<string, SourceDocument>
+  documents: ReadonlyMap<string, SourceDocument>,
+  options: { carriedTableHeaders?: boolean } = {}
 ) {
   const doc = documents.get(passage.docId);
   const speaker = speakerOf(passage, doc);
+  const carried = options.carriedTableHeaders ? carriedHeaderRows(passage) : [];
+  const carriedHeader = carried.length === 1 ? carried[0] : "";
   const attributes = [
     `id="${escapeXml(passage.id)}"`,
     `資料="${escapeXml(doc?.title ?? "")}"`,
@@ -37,6 +48,9 @@ export function passageBlock(
     `ページ="${passage.page}"`,
     passage.context ? `見出し="${escapeXml(passage.context)}"` : "",
     speaker ? `だれの言葉="${speaker}"` : "",
+    carriedHeader
+      ? `${CARRIED_HEADER_ATTRIBUTE}="${escapeXml(carriedHeader)}"`
+      : "",
   ]
     .filter(Boolean)
     .join(" ");
